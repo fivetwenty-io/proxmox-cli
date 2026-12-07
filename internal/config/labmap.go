@@ -1,5 +1,7 @@
 package config
 
+import "fmt"
+
 // LabMap is the inline labs mapping of config.yml, keyed by lab name.
 //
 // Each entry is decoded on its own, so an entry with a type error (for
@@ -66,7 +68,8 @@ func (m *LabMap) UnmarshalYAML(unmarshal func(any) error) error {
 
 // MarshalYAML writes every entry back, and an entry that failed to decode
 // as the raw value it was read from, so saving the config never drops or
-// rewrites a broken inline lab.
+// rewrites a broken inline lab. An entry that failed to decode and has no
+// raw value to write back fails the marshal, so it is never saved as null.
 func (m LabMap) MarshalYAML() (any, error) {
 	broken := false
 	for _, lab := range m {
@@ -81,6 +84,9 @@ func (m LabMap) MarshalYAML() (any, error) {
 	out := make(map[string]any, len(m))
 	for key, lab := range m {
 		if lab != nil && lab.decodeErr != nil {
+			if lab.decodeRaw == nil {
+				return nil, fmt.Errorf("the inline labs entry %q failed to decode and its value cannot be written back; fix or remove it in the config file", key)
+			}
 			out[key] = lab.decodeRaw
 			continue
 		}

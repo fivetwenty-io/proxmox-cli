@@ -575,7 +575,7 @@ does not fit the lab schema (**topology.nodes: abc**, for example) is that
 lab's error, with its line and column in config.yml, and the rest of
 config.yml still loads. Inline entries are still decoded permissively, so
 an unknown key inside one is ignored as before, and saving the
-configuration writes a broken entry back unchanged. A duplicate name puts
+configuration writes a broken entry back with the same values. A duplicate name puts
 that name in error. A vnet ID that two labs share puts every lab involved
 in error, including every definition of a duplicated name, and a lab that
 fails validation (an out-of-range node count, for example) is in error on

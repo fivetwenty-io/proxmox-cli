@@ -112,3 +112,16 @@ func TestSave_KeepsAnInlineLabThatFailedToDecode(t *testing.T) {
 	assert.Contains(t, set.Valid, "good")
 	assert.Contains(t, set.Errors, "bad", "the broken entry is still reported after a save")
 }
+
+func TestSave_InlineLabWithoutRawValue_FailsAndWritesNothing(t *testing.T) {
+	path := writeRawConfig(t, "current-context: home\n")
+	cfg := &config.Config{Labs: config.LabMap{"bad": config.NewUndecodedLabForTest(assert.AnError)}}
+
+	err := config.SaveForce(path, cfg)
+	require.Error(t, err)
+	assert.ErrorContains(t, err, `"bad"`)
+
+	data, rerr := os.ReadFile(path) //nolint:gosec // test temp file
+	require.NoError(t, rerr)
+	assert.Equal(t, "current-context: home\n", string(data), "nothing is written")
+}
