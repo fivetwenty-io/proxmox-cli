@@ -291,11 +291,13 @@ func runScale(
 	// when this run will create a VM shell (buildCreatePlan's own internal
 	// gate check, run again when it actually creates VMs below, is
 	// redundant but harmless against the same live state).
+	flushNotes := func() {}
 	if len(plan.growIndices) > 0 || plan.qdeviceAddNeeded {
 		if targetNode == "" {
 			return fmt.Errorf("no node specified: use --node, set PMX_NODE, or configure a default node")
 		}
-		notes, flushNotes := deferredNotes(cmd)
+		var notes io.Writer
+		notes, flushNotes = deferredNotes(cmd)
 		defer flushNotes()
 		capNote, capErr := createCapacityGate(ctx, deps, eff, targetNode, force, notes)
 		if capErr != nil {
@@ -307,6 +309,7 @@ func runScale(
 	}
 
 	if !yes {
+		flushNotes()
 		ok, cerr := confirmYesNo(cmd, fmt.Sprintf(
 			"Scale lab %q: %d node(s) (qdevice=%v) -> %d node(s) (qdevice=%v)?",
 			name, plan.currentN, plan.currentQdevicePresent, plan.targetN, plan.targetQdeviceRequired))
@@ -334,7 +337,7 @@ func runScale(
 // scaleDatasetCheck is what executeScalePlan hands buildCreatePlan: the verb to
 // name in a refusal, and the fact that runScale already proved the dataset's
 // ssh target in scaleDatasetPreflight.
-var scaleDatasetCheck = createDatasetCheck{verb: "lab scale", verified: true}
+var scaleDatasetCheck = createDatasetCheck{verb: "lab scale", verified: true, skipVnetRefusal: true}
 
 // scaleDatasetPreflight proves, before `lab scale` changes anything, that the
 // ssh target of the lab's ZFS dataset on node is the node the API described,
