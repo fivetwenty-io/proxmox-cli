@@ -56,7 +56,7 @@ func yamlQuote(s string) string {
 }
 
 // LabFileTemplate renders lab as a commented, human-editable YAML document in
-// the bare single-lab form ResolveLabs parses via loadLabFile: the returned
+// the bare single-lab form ResolveLabSet parses via readLabFile: the returned
 // bytes ARE the Lab document (top-level fields), never wrapped in a `labs:`
 // map. A nil lab renders a template of a zero-value Lab rather than panicking.
 //

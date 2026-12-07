@@ -518,146 +518,21 @@ func validateContext(c *Context) error {
 // directly under cfg.Labs, as opposed to one loaded from an included file.
 const inlineLabProvenance = "config.yml (inline)"
 
-// ResolveLabs merges cfg's inline Labs map with the labs loaded from
-// cfg.Include globs and cfg.LabsDir (sugar for one more include glob) into a
-// single flat map keyed by lab name. configPath is the config file's own
-// path: relative globs are resolved against its directory, and it is the
-// file stat'd for the 0600 enforcement below.
-//
-// Resolution order:
-//  1. Inline cfg.Labs seeds the result; an entry's Name defaults to its map
-//     key when empty.
-//  2. cfg.LabsDir, when non-empty, becomes one more include glob
-//     (filepath.Join(cfg.LabsDir, "*.yaml")) — pure sugar, same code path as
-//     an explicit entry in cfg.Include.
-//  3. Every glob (relative ones resolved against configPath's directory,
-//     absolute ones used as-is) is expanded with filepath.Glob; a glob
-//     matching zero files is not an error. Each matched file is parsed as a
-//     bare single-lab YAML document — the file body IS the Lab, not a
-//     wrapping Config — and named from an explicit top-level `name:` key
-//     in the file, else the filename stem.
-//  4. Every lab from every source is merged into one flat map keyed by
-//     name. A file matched by more than one glob (e.g. labs_dir overlapping
-//     an include entry) is loaded once — same-file matches are deduplicated
-//     by canonical path, not treated as duplicates. A duplicate name across
-//     ANY pair of distinct sources (inline vs file, file vs file) is a hard
-//     error naming both provenances; the merge never silently keeps the
-//     last-seen definition.
-//
-// Finally, if cfg.DefaultUserPassword is non-empty, configPath is stat'd: a
-// mode with any group or other bit set is a hard error telling the operator
-// to chmod 0600 the file. When no secret is configured, no stat is
-// performed and no error or warning is produced — this is a library
-// function, not a place to print to the terminal.
+// ResolveLabs is the strict form of ResolveLabSet. It returns every lab
+// keyed by name only when every lab resolved, and otherwise an error that
+// joins every per-lab LabConfigError in lab-name order (or ResolveLabSet's
+// own hard error). Lab verbs call ResolveLabSet instead, so that one
+// misconfigured lab never blocks a verb aimed at another. This form suits a
+// caller that needs the whole config to be clean, such as a round-trip test.
 func ResolveLabs(cfg *Config, configPath string) (map[string]*Lab, error) {
-	if cfg == nil {
-		return nil, errors.New("resolve labs: config is nil")
-	}
-
-	result := make(map[string]*Lab, len(cfg.Labs))
-	provenance := make(map[string]string, len(cfg.Labs))
-
-	for key, lab := range cfg.Labs {
-		if lab == nil {
-			return nil, fmt.Errorf("inline lab %q is nil in config.yml", key)
-		}
-
-		name := lab.Name
-		if name == "" {
-			name = key
-		}
-
-		if existing, ok := provenance[name]; ok {
-			return nil, fmt.Errorf("duplicate lab %q in %s and %s", name, existing, inlineLabProvenance)
-		}
-
-		// Copy so callers that keep a reference to cfg.Labs after this call
-		// never observe a Name we defaulted on their behalf.
-		labCopy := *lab
-		labCopy.Name = name
-		result[name] = &labCopy
-		provenance[name] = inlineLabProvenance
-	}
-
-	globs := make([]string, 0, len(cfg.Include)+1)
-	globs = append(globs, cfg.Include...)
-	if cfg.LabsDir != "" {
-		globs = append(globs, filepath.Join(cfg.LabsDir, "*.yaml"))
-	}
-
-	baseDir := filepath.Dir(configPath)
-
-	// One file can match several globs (labs_dir is sugar for an include
-	// entry, so an explicit include of the same directory overlaps it);
-	// load each distinct file exactly once.
-	seenFiles := make(map[string]bool)
-
-	for _, pattern := range globs {
-		resolvedPattern := pattern
-		if !filepath.IsAbs(resolvedPattern) {
-			resolvedPattern = filepath.Join(baseDir, resolvedPattern)
-		}
-
-		matches, err := filepath.Glob(resolvedPattern)
-		if err != nil {
-			return nil, fmt.Errorf("expand lab include glob %q: %w", pattern, err)
-		}
-
-		for _, file := range matches {
-			canonical := file
-			if abs, absErr := filepath.Abs(file); absErr == nil {
-				canonical = abs
-			}
-			if seenFiles[canonical] {
-				continue
-			}
-			seenFiles[canonical] = true
-
-			lab, err := loadLabFile(file)
-			if err != nil {
-				return nil, err
-			}
-
-			name := lab.Name
-			if name == "" {
-				name = strings.TrimSuffix(filepath.Base(file), filepath.Ext(file))
-			}
-			lab.Name = name
-
-			if existing, ok := provenance[name]; ok {
-				return nil, fmt.Errorf("duplicate lab %q in %s and %s", name, existing, file)
-			}
-			result[name] = lab
-			provenance[name] = file
-		}
-	}
-
-	if cfg.DefaultUserPassword != "" {
-		info, err := os.Stat(configPath)
-		if err != nil {
-			return nil, fmt.Errorf("stat config %s: %w", configPath, err)
-		}
-		// groupWorldDirMask (writer.go) is the same group/other rwx mask
-		// regardless of whether the target is a directory or, as here, the
-		// config file itself.
-		if info.Mode().Perm()&groupWorldDirMask != 0 {
-			return nil, fmt.Errorf(
-				"config file %s is group- or world-accessible (%04o) but sets default_user_password; chmod 0600 %s",
-				configPath, info.Mode().Perm(), configPath)
-		}
-	}
-
-	applyVnetIDDefaults(result)
-
-	if err := validateVnetIDUniqueness(result); err != nil {
+	set, err := ResolveLabSet(cfg, configPath)
+	if err != nil {
 		return nil, err
 	}
-
-	if err := validateAllLabs(result); err != nil {
+	if err := set.Err(); err != nil {
 		return nil, err
 	}
-
-	return result, nil
+	return set.Valid, nil
 }
 
 // applyVnetIDDefaults fills in Network.VnetID for every lab in labs whose
@@ -667,11 +542,10 @@ func ResolveLabs(cfg *Config, configPath string) (map[string]*Lab, error) {
 // over the derived default.
 //
 // A lab whose name yields no valid vnet ID keeps the derived value, which is
-// empty. It does not fail the load, because one such lab must not make every
-// other lab in the config unusable, destroy included. The verbs that would
-// create the lab's vnet refuse the empty ID and name --vnet-id (`lab config
-// add` and the network plan check in `lab create`), and the uniqueness check
-// below ignores empty IDs.
+// empty. That does not put the lab in error, because a lab must stay
+// resolvable for destroy. The verbs that would create the lab's vnet refuse
+// the empty ID and name --vnet-id (`lab config add` and the network plan
+// check in `lab create`), and the collision check below ignores empty IDs.
 func applyVnetIDDefaults(labs map[string]*Lab) {
 	for name, lab := range labs {
 		if lab.Network.VnetID != "" {
@@ -681,14 +555,15 @@ func applyVnetIDDefaults(labs map[string]*Lab) {
 	}
 }
 
-// validateVnetIDUniqueness reports an error naming every vnet ID that more
-// than one place in labs uses, after applyVnetIDDefaults has filled in any
-// derived defaults. A place is a lab's primary network.vnet_id or one entry of
-// its network.vnets[], and two places collide whether they belong to different
+// vnetIDCollisions finds every vnet ID that more than one place in labs
+// uses, after applyVnetIDDefaults has filled in any derived defaults, and
+// returns one issue per colliding ID for every lab involved, keyed by lab
+// name. A place is a lab's primary network.vnet_id or one entry of its
+// network.vnets[], and two places collide whether they belong to different
 // labs or to the same lab. PVE's vnet namespace is cluster-wide, so a
-// collision here would make two labs, or two NICs of one lab, share a vnet the
-// moment either is created. Empty IDs are skipped.
-func validateVnetIDUniqueness(labs map[string]*Lab) error {
+// collision here would make two labs, or two NICs of one lab, share a vnet
+// the moment either is created. Empty IDs are skipped.
+func vnetIDCollisions(labs map[string]*Lab) map[string][]string {
 	names := make([]string, 0, len(labs))
 	for name := range labs {
 		names = append(names, name)
@@ -708,83 +583,27 @@ func validateVnetIDUniqueness(labs map[string]*Lab) error {
 			ids = append(ids, id)
 		}
 	}
-	if len(ids) == 0 {
-		return nil
-	}
 	sort.Strings(ids)
 
-	problems := make([]string, 0, len(ids))
+	out := make(map[string][]string)
 	for _, id := range ids {
-		places := make([]string, 0, len(byID[id]))
-		for _, use := range byID[id] {
+		uses := byID[id]
+		places := make([]string, 0, len(uses))
+		for _, use := range uses {
 			places = append(places, fmt.Sprintf("lab %q %s", use.Lab, use.Position))
 		}
-		problems = append(problems, fmt.Sprintf("vnet ID %q is used by %s", id, strings.Join(places, " and ")))
-	}
+		issue := fmt.Sprintf(
+			"vnet ID %q is used by %s; PVE vnet IDs are unique cluster-wide, so change network.vnet_id "+
+				"or network.vnets[].id on all but one of them", id, strings.Join(places, " and "))
 
-	return fmt.Errorf(
-		"%s; PVE vnet IDs are unique cluster-wide, so change network.vnet_id or network.vnets[].id "+
-			"on all but one of them", strings.Join(problems, "; "))
-}
-
-// validateAllLabs runs ValidateTopology, ValidateStorage,
-// ValidateNodeOverrideStorage, and ValidateNetworkZone against every lab in
-// labs and returns a single combined error naming every issue found across
-// every lab, or nil when every lab's topology, storage, and SDN zone config
-// is valid.
-func validateAllLabs(labs map[string]*Lab) error {
-	names := make([]string, 0, len(labs))
-	for name := range labs {
-		names = append(names, name)
+		reported := make(map[string]bool, len(uses))
+		for _, use := range uses {
+			if reported[use.Lab] {
+				continue
+			}
+			reported[use.Lab] = true
+			out[use.Lab] = append(out[use.Lab], issue)
+		}
 	}
-	sort.Strings(names)
-
-	var issues []string
-	for _, name := range names {
-		issues = append(issues, ValidateTopology(name, labs[name].Topology)...)
-		issues = append(issues, ValidateStorage(name, labs[name].Storage)...)
-		issues = append(issues, ValidateNetworkZone(name, labs[name].Network)...)
-		issues = append(issues, ValidateNodeOverrideStorage(name, labs[name])...)
-	}
-
-	if len(issues) == 0 {
-		return nil
-	}
-	return fmt.Errorf("invalid lab config:\n  %s", strings.Join(issues, "\n  "))
-}
-
-// loadLabFile reads and parses path as a bare single-lab YAML document: the
-// file body is one Lab, not a Config wrapping a labs map.
-//
-// Two checks guard against a silently-accepted phantom lab:
-//   - The document must decode to a non-empty mapping. An empty file, a
-//     whitespace- or comment-only file, and an explicit "{}" all decode
-//     without error into a hollow map; each is rejected here rather than
-//     handed back as a zero-value Lab named after the filename stem.
-//   - The mapping is decoded into Lab with yaml.Strict(), so an unknown
-//     top-level key errors by name instead of being silently dropped. This
-//     catches both a typo'd field (e.g. "vxlan_tg") and a Config-shaped
-//     file — a "labs:" wrapper map plausibly copy-pasted from config.yml —
-//     which would otherwise unmarshal into an empty Lab with every field
-//     at its zero value.
-func loadLabFile(path string) (*Lab, error) {
-	data, err := os.ReadFile(path) //nolint:gosec // G304: path comes from a caller-configured include glob resolved above, not untrusted input
-	if err != nil {
-		return nil, fmt.Errorf("read lab file %s: %w", path, err)
-	}
-
-	var probe map[string]any
-	if err := yaml.Unmarshal(data, &probe); err != nil {
-		return nil, fmt.Errorf("parse lab file %s: %w", path, err)
-	}
-	if len(probe) == 0 {
-		return nil, fmt.Errorf("lab file %s is empty: expected a lab definition with at least one field", path)
-	}
-
-	var lab Lab
-	if err := yaml.UnmarshalWithOptions(data, &lab, yaml.Strict()); err != nil {
-		return nil, fmt.Errorf("parse lab file %s: %w", path, err)
-	}
-
-	return &lab, nil
+	return out
 }

@@ -828,8 +828,9 @@ func QdeviceRequired(t LabTopology) bool {
 
 // ValidateTopology checks t for internal coherence and returns one message
 // per problem found, or nil when t is valid. name is the lab's name, used to
-// prefix every message so a multi-lab validation error (see validateAllLabs)
-// can name which lab each issue belongs to.
+// prefix every message so a caller that mixes several labs' issues can tell
+// them apart (labValidationIssues strips it again, since LabConfigError
+// names the lab once).
 func ValidateTopology(name string, t LabTopology) []string {
 	var issues []string
 
