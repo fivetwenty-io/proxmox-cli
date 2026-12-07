@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"regexp"
 	"sort"
@@ -279,7 +280,7 @@ func runScale(
 		if targetNode == "" {
 			return fmt.Errorf("no node specified: use --node, set PMX_NODE, or configure a default node")
 		}
-		capNote, capErr := createCapacityGate(ctx, deps, eff, targetNode, force)
+		capNote, capErr := createCapacityGate(ctx, deps, eff, targetNode, force, cmd.ErrOrStderr())
 		if capErr != nil {
 			return capErr
 		}
@@ -694,7 +695,7 @@ func executeScalePlan(
 
 		growEff := scaleCopyLabWithTopology(eff, eff.Topology.Nodes, config.QdeviceNever)
 		createPlan, err := buildCreatePlan(
-			ctx, deps, growEff, targetNode, "", "", false, false, force, scaleDatasetCheck)
+			ctx, deps, growEff, targetNode, "", "", false, false, force, scaleDatasetCheck, io.Discard)
 		if err != nil {
 			return nil, fmt.Errorf("plan new node VM shell(s): %w", err)
 		}
@@ -767,7 +768,7 @@ func executeScalePlan(
 
 		qdeviceEff := scaleCopyLabWithTopology(eff, eff.Topology.Nodes, config.QdeviceAuto)
 		createPlan, err := buildCreatePlan(
-			ctx, deps, qdeviceEff, targetNode, "", "", false, false, force, scaleDatasetCheck)
+			ctx, deps, qdeviceEff, targetNode, "", "", false, false, force, scaleDatasetCheck, io.Discard)
 		if err != nil {
 			return nil, fmt.Errorf("plan QDevice VM shell: %w", err)
 		}
@@ -874,11 +875,14 @@ func executeScalePlan(
 	// The export paths must come from the lab's export owner (which is the
 	// lab itself unless storage.nfs_export aliases another lab's tree) —
 	// the same resolution `pmx lab nfs attach` performs.
-	labs, err := resolveAllLabs(cmd)
+	set, err := resolveLabSet(cmd)
 	if err != nil {
 		return nil, err
 	}
-	exportOwner, err := resolveNfsExportOwner(labs, lab)
+	// Only the owner's name is used here, never the member list, so a lab
+	// file that could not be parsed changes nothing this step does and gets
+	// no note (an owner that did not parse fails the resolution instead).
+	exportOwner, err := resolveNfsExportOwnerInSet(set, lab)
 	if err != nil {
 		return nil, err
 	}

@@ -211,14 +211,15 @@ func runNfsAttach(cmd *cobra.Command, name string, dryRun bool) error {
 		return err
 	}
 
-	labs, err := resolveAllLabs(cmd)
+	set, err := resolveLabSet(cmd)
 	if err != nil {
 		return err
 	}
-	exportOwner, err := resolveNfsExportOwner(labs, lab)
+	exportOwner, err := resolveNfsExportOwnerInSet(set, lab)
 	if err != nil {
 		return err
 	}
+	noteUnparsedLabFiles(cmd.ErrOrStderr(), set, nfsMembershipConsequence)
 
 	node0IP, err := labNodeMgmtIP(lab.Network, 0)
 	if err != nil {
@@ -447,14 +448,15 @@ func runNfsStatus(cmd *cobra.Command, name string) error {
 		return err
 	}
 
-	labs, err := resolveAllLabs(cmd)
+	set, err := resolveLabSet(cmd)
 	if err != nil {
 		return err
 	}
-	exportOwner, err := resolveNfsExportOwner(labs, lab)
+	exportOwner, err := resolveNfsExportOwnerInSet(set, lab)
 	if err != nil {
 		return err
 	}
+	noteUnparsedLabFiles(cmd.ErrOrStderr(), set, nfsMembershipConsequence)
 
 	node0IP, err := labNodeMgmtIP(lab.Network, 0)
 	if err != nil {
@@ -513,9 +515,14 @@ func newNfsDetachCmd() *cobra.Command {
 			"to exclude this lab's own mgmt /24. The owner's dataset and quota are still never " +
 			"touched.\n\n" +
 			"Detaching the export OWNER while other members still depend on it is refused " +
-			"outright; repoint or detach every member first. A lab that owns and is the sole " +
-			"member of its own export (today's non-aliased shape) is unaffected: detach never " +
-			"touches server-side state for it, exactly as before this feature existed.",
+			"outright; repoint or detach every member first. A misconfigured lab still counts as a " +
+			"member when its file parses. A lab that owns and is the sole " +
+			"member of its own export (today's non-aliased shape) is unaffected, because detach " +
+			"never touches server-side state for it, exactly as before this feature existed.\n\n" +
+			"A lab file that cannot be parsed at all might alias any lab's export. While such a " +
+			"file exists, detaching an export owner is refused, and that includes a non-aliased " +
+			"lab, which owns its own export. The error names each such file. Detaching a member " +
+			"that aliases another lab's export still proceeds, with a note naming the file.",
 		Example: `  pmx lab nfs detach wayne --yes
   pmx lab nfs detach wayne --dry-run`,
 		Args: cobra.ExactArgs(1),
@@ -536,11 +543,11 @@ func runNfsDetach(cmd *cobra.Command, name string, dryRun, yes bool) error {
 		return err
 	}
 
-	labs, err := resolveAllLabs(cmd)
+	set, err := resolveLabSet(cmd)
 	if err != nil {
 		return err
 	}
-	exportOwner, err := resolveNfsExportOwner(labs, lab)
+	exportOwner, err := resolveNfsExportOwnerInSet(set, lab)
 	if err != nil {
 		return err
 	}
@@ -561,6 +568,14 @@ func runNfsDetach(cmd *cobra.Command, name string, dryRun, yes bool) error {
 				"detaching the owner",
 			name, lab.Name, strings.Join(nfsExportMemberNames(remainingMembers), ", "))
 	}
+
+	// A lab file that could not be parsed might alias this lab's export, and
+	// nothing in its unknown content can rule that out, so an owner detach
+	// refuses for the same reason the shared-owner case above does.
+	if isOwner && len(set.Unparsed) > 0 {
+		return nfsDetachUnparsedOwnerError(name, lab.Name, set.Unparsed)
+	}
+	noteUnparsedLabFiles(cmd.ErrOrStderr(), set, nfsMembershipConsequence)
 
 	node0IP, err := labNodeMgmtIP(lab.Network, 0)
 	if err != nil {

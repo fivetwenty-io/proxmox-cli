@@ -1,7 +1,9 @@
 package lab
 
 import (
+	"errors"
 	"fmt"
+	"io"
 	"net"
 	"regexp"
 	"sort"
@@ -69,39 +71,98 @@ func validateLabPoolCharset(pool string) error {
 
 // resolveLab loads the active config via cli.GetDeps(cmd), resolves every
 // configured lab (inline cfg.Labs plus cfg.Include/cfg.LabsDir includes, see
-// config.ResolveLabs), and returns the one named name. Every read-only lab
+// config.ResolveLabSet), and returns the one named name. Every read-only lab
 // verb (list, status) calls this directly; every mutating verb calls
 // resolveLabForMutate instead, which additionally peppi-guards the result.
+//
+// Another lab's misconfiguration never affects the result. A name that is
+// itself misconfigured returns that lab's *config.LabConfigError, which
+// names its source and every issue, so the operator sees exactly what to
+// fix.
 func resolveLab(cmd *cobra.Command, name string) (*config.Lab, error) {
-	labs, err := resolveAllLabs(cmd)
+	set, err := resolveLabSet(cmd)
 	if err != nil {
 		return nil, err
 	}
+	return labFromSet(set, name)
+}
 
-	lab, ok := labs[name]
+// resolveLabSet loads the active config via cli.GetDeps(cmd) and resolves
+// every configured lab into a *config.LabSet: the valid labs, the labs that
+// parsed but are in error, and one detailed error per misconfigured lab. The
+// only error it returns is one that is not about any single lab (a malformed
+// include glob, or a group-readable config that sets
+// default_user_password).
+//
+// Callers that reason about every OTHER lab too, such as NFS export
+// membership or the capacity gate, read set.Parsed() and set.Shadowed so
+// that a lab failing validation is still counted, and report set.Unparsed
+// through noteUnparsedLabFiles (or refuse, when an unknown lab could be
+// harmed).
+func resolveLabSet(cmd *cobra.Command) (*config.LabSet, error) {
+	deps := cli.GetDeps(cmd)
+
+	set, err := config.ResolveLabSet(deps.Cfg, deps.ConfigPath)
+	if err != nil {
+		return nil, fmt.Errorf("resolve labs: %w", err)
+	}
+	return set, nil
+}
+
+// labFromSet returns the valid lab named name from set. A misconfigured
+// name returns its *config.LabConfigError unwrapped, so the detailed,
+// multi-line description reaches stderr as is. An unknown name lists the
+// valid names and, separately, the misconfigured ones.
+func labFromSet(set *config.LabSet, name string) (*config.Lab, error) {
+	if labErr, bad := set.Errors[name]; bad {
+		return nil, labErr
+	}
+
+	lab, ok := set.Valid[name]
 	if !ok {
-		return nil, fmt.Errorf("lab %q not found; available: %s", name, availableLabNames(labs))
+		msg := fmt.Sprintf("lab %q not found; available: %s", name, availableLabNames(set.Valid))
+		if bad := misconfiguredLabNames(set); bad != "" {
+			msg += fmt.Sprintf("; misconfigured, and not usable until fixed: %s "+
+				"(run `pmx lab list` to see each error)", bad)
+		}
+		return nil, errors.New(msg)
 	}
 
 	return lab, nil
 }
 
-// resolveAllLabs loads the active config via cli.GetDeps(cmd) and resolves
-// every configured lab (inline cfg.Labs plus cfg.Include/cfg.LabsDir
-// includes, see config.ResolveLabs) — the same full map resolveLab itself
-// resolves before picking out the one lab it was asked for. Callers that
-// need to reason about every OTHER lab too (not just the one named on the
-// command line) — e.g. NFS export alias resolution, which must find every
-// lab whose storage.nfs_export resolves to a given owner — call this
-// directly instead of resolveLab.
-func resolveAllLabs(cmd *cobra.Command) (map[string]*config.Lab, error) {
-	deps := cli.GetDeps(cmd)
-
-	labs, err := config.ResolveLabs(deps.Cfg, deps.ConfigPath)
-	if err != nil {
-		return nil, fmt.Errorf("resolve labs: %w", err)
+// misconfiguredLabNames returns the sorted, comma-joined names of every lab
+// in error in set, or "" when there are none.
+func misconfiguredLabNames(set *config.LabSet) string {
+	errs := set.SortedErrors()
+	names := make([]string, len(errs))
+	for i, e := range errs {
+		names[i] = e.Name
 	}
-	return labs, nil
+	return strings.Join(names, ", ")
+}
+
+// writeLabConfigErrors writes every per-lab error in set to w in lab-name
+// order, one detailed block per lab. Verbs that act on every lab (lab list)
+// call it after their own output, so the healthy labs render first and the
+// command still succeeds.
+func writeLabConfigErrors(w io.Writer, set *config.LabSet) {
+	for _, labErr := range set.SortedErrors() {
+		_, _ = fmt.Fprintln(w, labErr.Error())
+	}
+}
+
+// noteUnparsedLabFiles writes one stderr note per lab file in set whose
+// content could not be parsed at all. Such a file's lab is unknown to every
+// cross-lab check, so the note names the file, says what the check could
+// not see (consequence), and points at the command that prints the error.
+func noteUnparsedLabFiles(w io.Writer, set *config.LabSet, consequence string) {
+	for _, u := range set.Unparsed {
+		_, _ = fmt.Fprintf(w,
+			"note: left out lab file %s (lab %q) because it could not be parsed, so %s; "+
+				"run `pmx lab config show %s` to see the error\n",
+			u.Path, u.Name, consequence, u.Name)
+	}
 }
 
 // availableLabNames returns the sorted, comma-joined names of labs, for use

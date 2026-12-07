@@ -3,6 +3,7 @@ package lab
 import (
 	"fmt"
 	"sort"
+	"strings"
 
 	"github.com/fivetwenty-io/proxmox-cli/internal/config"
 )
@@ -26,8 +27,9 @@ type nfsExportOwner struct {
 }
 
 // resolveNfsExportOwner resolves lab's NFS export ownership against labs
-// (config.ResolveLabs' full result — every OTHER configured lab must be
-// visible too, since a sibling lab may alias the same owner). Three rules
+// (every configured lab that parsed — every OTHER lab must be visible too,
+// since a sibling lab may alias the same owner; the lab verbs reach this
+// through resolveNfsExportOwnerInSet). Three rules
 // are enforced here, matching LabStorage.NFSExport's contract:
 //
 //  1. lab.Storage.NFSExport naming lab's own name (or being empty) is a
@@ -45,6 +47,38 @@ type nfsExportOwner struct {
 // list is byte-identical regardless of which member's attach/detach
 // triggered the recompute or map-iteration order.
 func resolveNfsExportOwner(labs map[string]*config.Lab, lab *config.Lab) (*nfsExportOwner, error) {
+	return resolveNfsExportOwnerWith(labs, nil, lab)
+}
+
+// resolveNfsExportOwnerInSet resolves lab's NFS export ownership against
+// every lab in set that parsed, valid or not, so that a member whose config
+// fails validation still counts as depending on its owner's export. Shadowed
+// definitions of a duplicated name count as members too. A storage.nfs_export
+// that names a misconfigured lab which did not parse reports that lab's
+// detailed error, since pmx cannot tell whether it owns an export at all.
+// Lab files whose content is unknown (set.Unparsed) cannot be counted here,
+// so callers note or refuse them.
+func resolveNfsExportOwnerInSet(set *config.LabSet, lab *config.Lab) (*nfsExportOwner, error) {
+	labs := set.Parsed()
+	if lab != nil {
+		ownerName := config.EffectiveNFSExport(lab)
+		if _, parsed := labs[ownerName]; !parsed && ownerName != lab.Name {
+			if labErr, bad := set.Errors[ownerName]; bad {
+				return nil, fmt.Errorf(
+					"lab %q: storage.nfs_export names lab %q, which is misconfigured:\n%w",
+					lab.Name, ownerName, labErr)
+			}
+		}
+	}
+	return resolveNfsExportOwnerWith(labs, set.Shadowed, lab)
+}
+
+// resolveNfsExportOwnerWith is resolveNfsExportOwner with extra member
+// candidates that labs cannot key, because they share a name with an entry
+// already in it (the later definitions of a duplicated lab name).
+func resolveNfsExportOwnerWith(
+	labs map[string]*config.Lab, extra []*config.Lab, lab *config.Lab,
+) (*nfsExportOwner, error) {
 	if lab == nil {
 		return nil, fmt.Errorf("resolve NFS export owner: lab is nil")
 	}
@@ -75,7 +109,12 @@ func resolveNfsExportOwner(labs map[string]*config.Lab, lab *config.Lab) (*nfsEx
 			members = append(members, candidate)
 		}
 	}
-	sort.Slice(members, func(i, j int) bool { return members[i].Name < members[j].Name })
+	for _, candidate := range extra {
+		if config.EffectiveNFSExport(candidate) == owner.Name {
+			members = append(members, candidate)
+		}
+	}
+	sort.SliceStable(members, func(i, j int) bool { return members[i].Name < members[j].Name })
 
 	return &nfsExportOwner{owner: owner, members: members}, nil
 }
@@ -92,10 +131,10 @@ func nfsExportMemberNames(members []*config.Lab) []string {
 	return names
 }
 
-// nfsExportMembersExcluding returns members with the entry named name
-// removed (at most one entry is ever removed — resolveNfsExportOwner's
-// per-name loop over a map can never produce a duplicate Name), preserving
-// every other entry's relative order.
+// nfsExportMembersExcluding returns members with every entry named name
+// removed, preserving every other entry's relative order. Only a shadowed
+// definition of a duplicated name can repeat a name, and a duplicated name
+// is misconfigured, so it is never the lab being detached.
 func nfsExportMembersExcluding(members []*config.Lab, name string) []*config.Lab {
 	out := make([]*config.Lab, 0, len(members))
 	for _, m := range members {
@@ -104,4 +143,24 @@ func nfsExportMembersExcluding(members []*config.Lab, name string) []*config.Lab
 		}
 	}
 	return out
+}
+
+// nfsMembershipConsequence is what noteUnparsedLabFiles tells the operator a
+// lab file of unknown content means for an NFS export membership check.
+const nfsMembershipConsequence = "the NFS export membership check cannot tell whether that lab shares this export"
+
+// nfsDetachUnparsedOwnerError is the refusal `lab nfs detach` returns for an
+// export owner while any lab file could not be parsed. Such a file might set
+// storage.nfs_export to the owner, so detaching could strand a lab whose
+// config pmx cannot read. The error names every such file.
+func nfsDetachUnparsedOwnerError(name, owner string, unparsed []config.UnparsedLabFile) error {
+	files := make([]string, len(unparsed))
+	for i, u := range unparsed {
+		files[i] = fmt.Sprintf("%s (lab %q)", u.Path, u.Name)
+	}
+	return fmt.Errorf(
+		"lab %q: cannot detach: it owns the NFS export tank/nfs/labs/%s, and pmx cannot tell whether "+
+			"another lab still uses that export because these lab files could not be parsed: %s; fix or "+
+			"remove each file (`pmx lab config show <name>` prints its error), then detach again",
+		name, owner, strings.Join(files, ", "))
 }

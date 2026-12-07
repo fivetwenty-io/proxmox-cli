@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"maps"
 	"net/url"
@@ -297,7 +298,7 @@ func newCreateCmd() *cobra.Command {
 
 			plan, err := buildCreatePlan(
 				cmd.Context(), deps, eff, targetNode, ov.cloneFrom, ov.qdeviceCloneFrom, start, dryRun, force,
-				createDatasetCheck{verb: "lab create"})
+				createDatasetCheck{verb: "lab create"}, cmd.ErrOrStderr())
 			if err != nil {
 				return err
 			}
@@ -684,10 +685,12 @@ func createResolveCapacityDenominator(
 //   - fill, the pool's actual used/total, which refuses above
 //     createCapacityFillRefuseRatio when force is false and warns above
 //     createCapacityFillWarnRatio;
-//   - commitment, config.EffectiveRefquotaGB summed across every lab
-//     config.ResolveLabs resolves (substituting eff for the on-disk entry of
-//     the same name, see below) plus the NFS reserve, which only ever warns,
-//     above createCapacityCommitWarnRatio.
+//   - commitment, config.EffectiveRefquotaGB summed across every lab that
+//     config.ResolveLabSet parsed, valid or misconfigured (substituting eff
+//     for the on-disk entry of the same name, see below), plus the NFS
+//     reserve, which only ever warns, above createCapacityCommitWarnRatio.
+//     A lab file that could not be parsed is left out, with one note per
+//     file written to stderr.
 //
 // It returns a non-empty warning string carrying whichever of the two (or
 // both) crossed their threshold, and an error only for a refused fill. When
@@ -700,25 +703,37 @@ func createResolveCapacityDenominator(
 // usable size), the gate is skipped with an explanatory warning instead of
 // blocking create outright, since that failure is not itself evidence the
 // pool is full.
-func createCapacityGate(ctx context.Context, deps *cli.Deps, eff *config.Lab, node string, force bool) (string, error) {
-	labs, err := config.ResolveLabs(deps.Cfg, deps.ConfigPath)
+func createCapacityGate(
+	ctx context.Context, deps *cli.Deps, eff *config.Lab, node string, force bool, stderr io.Writer,
+) (string, error) {
+	set, err := config.ResolveLabSet(deps.Cfg, deps.ConfigPath)
 	if err != nil {
 		return "", fmt.Errorf("capacity gate: resolve labs: %w", err)
 	}
 
+	// Every lab that parsed reserves its quota, whether or not its config
+	// passes validation, because a misconfigured lab's VMs and datasets
+	// still occupy the pool. A lab file that could not be parsed has an
+	// unknown reservation, so it is left out with a note on stderr.
+	labs := set.Parsed()
+
 	// eff carries this invocation's flag overrides (--nodes,
 	// --data-disk-gb, --os-disk-gb, etc.) on top of the on-disk config; the
-	// entry ResolveLabs returned for the same name is still the pre-override
-	// config. Substituting eff here means the gate reflects the lab actually
-	// about to be created — a `--nodes 5` override against an on-disk
-	// `nodes: 1` config must count at the 5-node reservation, not the
-	// stale 1-node figure.
+	// entry ResolveLabSet returned for the same name is still the
+	// pre-override config. Substituting eff here means the gate reflects the
+	// lab actually about to be created — a `--nodes 5` override against an
+	// on-disk `nodes: 1` config must count at the 5-node reservation, not
+	// the stale 1-node figure.
 	labs[eff.Name] = eff
 
 	var reservedGB int64
 	for _, l := range labs {
 		reservedGB += int64(config.EffectiveRefquotaGB(l))
 	}
+	for _, l := range set.Shadowed {
+		reservedGB += int64(config.EffectiveRefquotaGB(l))
+	}
+	noteUnparsedLabFiles(stderr, set, "the capacity gate left that lab's storage reservation out of the commitment total")
 
 	nfsReservedGB := int64(config.EffectiveNFSReservedGB(deps.Cfg))
 
@@ -1259,9 +1274,13 @@ type createDatasetCheck struct {
 // check says which verb is building the plan, so a refusal names it, and
 // whether that verb already proved the dataset's ssh target before its first
 // change (createDatasetCheck).
+//
+// stderr receives the capacity gate's notes about lab files it could not
+// count. A caller that has already run the gate itself passes io.Discard so
+// each note prints once.
 func buildCreatePlan(
 	ctx context.Context, deps *cli.Deps, eff *config.Lab, node, cloneFrom, qdeviceCloneFrom string, start, dryRun, force bool,
-	check createDatasetCheck,
+	check createDatasetCheck, stderr io.Writer,
 ) (*createPlan, error) {
 	ac := deps.API
 	plan := &createPlan{
@@ -1655,7 +1674,7 @@ func buildCreatePlan(
 	// target, check the aggregate lab refquota reservation against the
 	// shared pool's live size (multi-node lab plan §3.4). A refusal aborts
 	// here; a warning is carried through to the rendered summary.
-	capNote, capErr := createCapacityGate(ctx, deps, eff, node, force)
+	capNote, capErr := createCapacityGate(ctx, deps, eff, node, force, stderr)
 	if capErr != nil {
 		return nil, capErr
 	}

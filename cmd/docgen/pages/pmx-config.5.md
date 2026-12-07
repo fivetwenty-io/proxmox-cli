@@ -547,31 +547,52 @@ sources every time a lab verb runs:
 A lab's name is its **name** key when set, else (for an inline entry) its
 map key, else (for a file) the file's basename with **.yaml** stripped. A
 name that resolves from two different sources (two inline entries, an
-inline entry and a file, or two files) is a hard configuration error
-naming both locations (for example **config.yml (inline)** and the
-conflicting file's path); the merge never silently prefers one definition
-over the other. **pmx lab config show <name>** reports which of these
-sources a given lab resolved from.
+inline entry and a file, or two files) is a configuration error for that
+name, and the error names both locations (for example **config.yml
+(inline)** and the conflicting file's path). The merge never silently
+prefers one definition over the other. **pmx lab config show <name>**
+reports which of these sources a given lab resolved from.
 
 Each file matched by **include** or **labs_dir** is parsed as a bare
-single-lab YAML document: the file's top level IS the lab block described
+single-lab YAML document. The file's top level IS the lab block described
 under **LAB KEYS**, never a **labs:**-wrapped map copy-pasted from
-config.yml. Two checks reject a malformed file outright rather than
-silently accepting a hollow definition:
+config.yml. Two checks reject a malformed file rather than silently
+accepting a hollow definition:
 
 - An empty file, a whitespace/comment-only file, or an explicit **{}**
-  is a hard error naming the file, rather than a lab silently created
+  is an error naming the file, rather than a lab silently created
   with every field at its zero value.
-- The file is decoded strictly: any key not part of the lab schema
-  (a typo such as **vxlan_tg**, or a stray **labs:** wrapper) is a hard
+- The file is decoded strictly. Any key not part of the lab schema
+  (a typo such as **vxlan_tg**, or a stray **labs:** wrapper) is an
   error naming the file and the offending key, rather than being dropped
   silently.
+
+Every configuration error belongs to one lab, so one broken lab never stops
+a command from working on another. A file that cannot be parsed takes its
+lab name from its **name** key when that can still be read, and from the
+file's basename otherwise. A duplicate name puts that name in error. A vnet
+ID that two labs share puts every lab involved in error, and a lab that
+fails validation (an out-of-range node count, for example) is in error on
+its own. **pmx lab list** shows the healthy labs, then prints each
+misconfigured lab's error on stderr, naming the lab, where it is defined,
+and every issue on its own line, and it still exits 0. A verb that names a
+misconfigured lab prints that lab's error and exits non-zero. Checks that
+span labs, such as the vnet ID collision check, NFS export membership, and
+the **pmx lab create** capacity gate, still count every lab that parsed,
+valid or not. A lab file that could not be parsed at all is left out of
+them with a note on stderr, except that **pmx lab nfs detach** refuses to
+detach an NFS export owner while such a file exists, because that file
+might alias the export. Only three failures stop every lab verb, which are
+a malformed **include** pattern, a config.yml that is readable by group or
+other while it sets **default_user_password**, and a configuration that
+could not be loaded at all.
 
 **pmx lab config add <name>** is the normal way to create one of these
 files: it writes a new, fully-commented **<labs_dir>/<name>.yaml** built
 from schema defaults plus any flags given, and refuses to overwrite an
-existing file, or to write a name that already resolves via config.yml,
-unless **--force**. It never rewrites config.yml itself, so any comments an
+existing file, or to write a name that config.yml already defines (even by
+a misconfigured lab), unless **--force**. Another lab's misconfiguration
+never blocks it. It never rewrites config.yml itself, so any comments an
 operator has added there are preserved. **pmx lab config init** scaffolds
 **<labs_dir>/example.yaml**, a fully-commented reference covering every
 field in **LAB KEYS**, without requiring **labs_dir** to already be set. A

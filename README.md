@@ -1305,6 +1305,12 @@ file under `labs_dir`, so hand-written comments in `config.yml` are never
 lost to a struct-marshal round trip. See `man 5 pmx-config` for the full
 lab schema.
 
+A misconfigured lab only breaks itself. `pmx lab list` shows every healthy
+lab, then prints each broken lab's error on stderr with the file it came
+from and every issue on its own line, and it still exits 0. A verb that
+targets a broken lab prints that lab's error and exits non-zero, while
+verbs on other labs keep working.
+
 A lab can also be a multi-node nested PVE cluster: `topology.nodes` (1-5),
 `topology.qdevice` (`auto`/`never`), and per-node `topology.node_overrides`
 size individual nodes differently from the rest.

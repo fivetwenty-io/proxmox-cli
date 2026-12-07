@@ -58,7 +58,7 @@ func newConfigCmd() *cobra.Command {
 // sub-commands: an explicit --labs-dir flag wins, then the config file's own
 // labs_dir key, then configDefaultLabsDirName. A relative result is resolved
 // against the directory containing the active config file, matching
-// config.ResolveLabs' own glob-resolution base.
+// config.ResolveLabSet's own glob-resolution base.
 func configResolveLabsDir(deps *cli.Deps, flagValue string) string {
 	dir := flagValue
 	if dir == "" {
@@ -337,8 +337,10 @@ func newConfigAddCmd() *cobra.Command {
 		Long: "Build a lab definition from schema defaults plus any flag overrides, and write " +
 			"it to a file named after the lab inside labs_dir.\n\n" +
 			"It refuses to overwrite an existing file at that path, and refuses when the name " +
-			"already resolves via the current config (inline, or another included file) " +
-			"unless --force.\n\n" +
+			"is already defined in the current config (inline, or another included file), " +
+			"even by a misconfigured lab, unless --force.\n\n" +
+			"Another lab's misconfiguration never blocks the write. The new lab's vnet IDs are " +
+			"still checked against every lab whose config parses, misconfigured ones included.\n\n" +
 			"The written file never carries default_user_password: Lab has no such field, so a " +
 			"per-lab file cannot leak the fleet's bootstrap secret.",
 		Example: `  pmx lab config add wayne --vnet-id wayne --vxlan-tag 5001 --cidr 10.108.0.0/16
@@ -436,28 +438,37 @@ func newConfigAddCmd() *cobra.Command {
 			}
 
 			// Resolve the existing labs once for both the name check and the
-			// vnet ID collision check. Under --force a config that no longer
-			// resolves (for example one that already carries a duplicate of
-			// this lab) must not block the overwrite, so the failure only stops
-			// a run without --force; the collision check then has nothing to
-			// compare against and is skipped.
-			labs, resolveErr := config.ResolveLabs(deps.Cfg, deps.ConfigPath)
+			// vnet ID collision check. Another lab's misconfiguration is that
+			// lab's own problem and never blocks this write. Only a failure
+			// that is not about one lab (a malformed include glob, or a
+			// group-readable config holding a password) stops a run without
+			// --force. Under --force the checks are then skipped, since there
+			// is nothing to compare against.
+			set, resolveErr := config.ResolveLabSet(deps.Cfg, deps.ConfigPath)
 			if resolveErr != nil && !force {
 				return fmt.Errorf("lab config add %q: resolve labs: %w", name, resolveErr)
 			}
 			if resolveErr == nil {
-				if err := configVnetIDCollision(labs, name, lab, flags.Changed("vnet-id")); err != nil {
+				// Every lab that parsed holds its vnet IDs, valid or not, so
+				// the new lab must not collide with a misconfigured one either.
+				if err := configVnetIDCollision(set.Parsed(), name, lab, flags.Changed("vnet-id")); err != nil {
 					return fmt.Errorf("lab config add %q: %w", name, err)
 				}
-			}
 
-			if !force {
-				if _, exists := labs[name]; exists {
-					return fmt.Errorf(
-						"lab config add %q: a lab named %q already resolves via the current config; "+
-							"pass --force to write anyway (any existing inline definition is left untouched, "+
-							"which will cause a duplicate-lab error on next resolve until you remove it by hand)",
-						name, name)
+				if !force {
+					if labErr, bad := set.Errors[name]; bad {
+						return fmt.Errorf(
+							"lab config add %q: a lab named %q is already defined, though misconfigured; "+
+								"fix or remove that definition, or pass --force to write anyway. Its error is:\n%w",
+							name, name, labErr)
+					}
+					if _, exists := set.Valid[name]; exists {
+						return fmt.Errorf(
+							"lab config add %q: a lab named %q already resolves via the current config; "+
+								"pass --force to write anyway (any existing inline definition is left untouched, "+
+								"which will cause a duplicate-lab error on next resolve until you remove it by hand)",
+							name, name)
+					}
 				}
 			}
 
@@ -654,6 +665,8 @@ func newConfigShowCmd() *cobra.Command {
 			"config.yml plus labs_dir/include files), and render its merged definition " +
 			"alongside its provenance: \"config.yml (inline)\", or the path of the file it was " +
 			"loaded from.\n\n" +
+			"For a misconfigured lab it prints the lab's error on stderr instead, naming where the " +
+			"lab is defined and every issue, and exits non-zero. Other labs' errors never affect it.\n\n" +
 			"-o/--output (inherited from the root command) selects table, plain, json, or yaml.",
 		Example: `  pmx lab config show wayne
   pmx lab config show wayne -o json`,
@@ -662,20 +675,18 @@ func newConfigShowCmd() *cobra.Command {
 			deps := cli.GetDeps(cmd)
 			name := args[0]
 
-			labs, err := config.ResolveLabs(deps.Cfg, deps.ConfigPath)
+			set, err := config.ResolveLabSet(deps.Cfg, deps.ConfigPath)
 			if err != nil {
 				return fmt.Errorf("lab config show %q: resolve labs: %w", name, err)
 			}
 
-			lab, ok := labs[name]
-			if !ok {
-				return fmt.Errorf("lab %q not found; available: %s", name, availableLabNames(labs))
-			}
-
-			provenance, err := config.LabProvenance(deps.Cfg, deps.ConfigPath, name)
+			// A misconfigured lab returns its detailed error, naming where it
+			// is defined and every issue, rather than a half-valid render.
+			lab, err := labFromSet(set, name)
 			if err != nil {
-				return fmt.Errorf("lab config show %q: %w", name, err)
+				return err
 			}
+			provenance := set.Provenance[name]
 
 			single := map[string]string{
 				"name":          lab.Name,

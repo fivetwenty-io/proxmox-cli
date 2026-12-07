@@ -332,6 +332,11 @@ func newListCmd() *cobra.Command {
 			"state rather than an error. A lab whose pool holds a VM that matches none of the " +
 			"node/QDevice naming convention, or two VMs claiming the same role, still gets its " +
 			"row, with one warning per such VM on stderr.\n\n" +
+			"A misconfigured lab gets no row. That covers a lab file that does not parse, a lab " +
+			"name defined twice, a vnet ID that two labs share, and a lab that fails validation. " +
+			"After the table, the command prints each misconfigured lab's error on stderr, naming " +
+			"the lab, the place it is defined, and every issue, and it still exits 0. One broken " +
+			"lab never stops any other lab verb from working on a healthy lab.\n\n" +
 			"For a full per-node and QDevice breakdown of a multi-node lab, use " +
 			"`pmx lab status <name>`.",
 		Example: `  pmx lab list
@@ -340,13 +345,15 @@ func newListCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			deps := cli.GetDeps(cmd)
 
-			labs, err := config.ResolveLabs(deps.Cfg, deps.ConfigPath)
+			set, err := resolveLabSet(cmd)
 			if err != nil {
-				return fmt.Errorf("resolve labs: %w", err)
+				return err
 			}
+			labs := set.Valid
 
 			vms, err := listLiveVMs(cmd.Context(), deps)
 			if err != nil {
+				writeLabConfigErrors(cmd.ErrOrStderr(), set)
 				return err
 			}
 
@@ -377,7 +384,11 @@ func newListCmd() *cobra.Command {
 				rows = append(rows, []string{name, pool, nodeCount, vmidStr, node, status})
 			}
 
-			return deps.Out.Render(cmd.OutOrStdout(), output.Result{Headers: headers, Rows: rows}, deps.Format)
+			// The healthy labs render first. Each misconfigured lab's
+			// detailed error follows on stderr, and the list still succeeds.
+			renderErr := deps.Out.Render(cmd.OutOrStdout(), output.Result{Headers: headers, Rows: rows}, deps.Format)
+			writeLabConfigErrors(cmd.ErrOrStderr(), set)
+			return renderErr
 		},
 	}
 }
