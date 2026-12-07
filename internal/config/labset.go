@@ -165,6 +165,18 @@ func collectLabEntries(cfg *Config, configPath string) ([]labEntry, error) {
 			name = key
 		}
 
+		// An entry that failed to decode defines nothing pmx can read, so its
+		// content counts as unknown, like a lab file that does not parse.
+		if lab.decodeErr != nil {
+			entries = append(entries, labEntry{
+				name:     name,
+				source:   inlineLabProvenance,
+				issue:    fmt.Sprintf("the inline labs entry %q does not match the lab schema: %v", key, lab.decodeErr),
+				unparsed: true,
+			})
+			continue
+		}
+
 		// Copy so callers that keep a reference to cfg.Labs after this call
 		// never observe a Name we defaulted on their behalf.
 		labCopy := *lab

@@ -2,6 +2,7 @@ package lab
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -241,4 +242,22 @@ func TestNfsDetach_DryRun_NoteFollowsOutput(t *testing.T) {
 	require.Contains(t, out, "note:")
 	assert.Greater(t, strings.Index(out, "note:"), strings.Index(out, "pvesm remove nfs-images"),
 		"the note follows the command's output: %s", out)
+}
+
+// --- inline lab with a type error ----------------------------------------------
+
+func TestConfigShow_GoodLab_WorksWhileInlineSiblingHasTypeError(t *testing.T) {
+	cfgPath := filepath.Join(t.TempDir(), "config.yml")
+	require.NoError(t, os.WriteFile(cfgPath, []byte(
+		"labs:\n  good:\n    mode: nested\n  bad:\n    mode: nested\n    topology:\n      nodes: abc\n"), 0o600))
+
+	stdout, stderr, err := runConfigCmdSplit(t, cfgPath, "show", "good")
+	require.NoError(t, err, "stderr: %s", stderr)
+	assert.Contains(t, stdout, "config.yml (inline)")
+	assert.Empty(t, stderr)
+
+	_, _, err = runConfigCmdSplit(t, cfgPath, "show", "bad")
+	require.Error(t, err)
+	assert.ErrorContains(t, err, `lab "bad" in config.yml (inline) is misconfigured`)
+	assert.ErrorContains(t, err, "[7:14]")
 }

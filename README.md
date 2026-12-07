@@ -1309,7 +1309,10 @@ A misconfigured lab only breaks itself. `pmx lab list` shows every healthy
 lab, then prints each broken lab's error on stderr with the file it came
 from and every issue on its own line, and it still exits 0. A verb that
 targets a broken lab prints that lab's error and exits non-zero, while
-verbs on other labs keep working.
+verbs on other labs keep working. That holds for an inline lab in
+`config.yml` too: a value that does not fit the lab schema becomes that
+lab's error, with its line and column, and the rest of the file still
+loads.
 
 A lab can also be a multi-node nested PVE cluster: `topology.nodes` (1-5),
 `topology.qdevice` (`auto`/`never`), and per-node `topology.node_overrides`

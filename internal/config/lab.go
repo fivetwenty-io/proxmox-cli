@@ -54,6 +54,12 @@ type Lab struct {
 	// omitzero on the json side, since encoding/json's omitempty does
 	// nothing for a struct field — see Config.Storage for the full note.
 	Topology LabTopology `yaml:"topology,omitempty" json:"topology,omitzero"`
+
+	// decodeErr and decodeRaw are set only on the placeholder LabMap keeps
+	// for an inline entry that failed to decode: the decoder's error, and the
+	// entry's generic value so saving the config writes it back unchanged.
+	decodeErr error
+	decodeRaw any
 }
 
 // LabNetwork describes the SDN vnet, VXLAN tag, and subnet layout for a lab.

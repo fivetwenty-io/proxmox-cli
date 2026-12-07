@@ -50,7 +50,7 @@ type Config struct {
 	Include []string `yaml:"include,omitempty"`
 
 	// Labs is the named map of inline lab environment configurations.
-	Labs map[string]*Lab `yaml:"labs,omitempty"`
+	Labs LabMap `yaml:"labs,omitempty"`
 
 	// Storage holds pool-wide storage reservations that are not
 	// attributable to any single lab (e.g. the shared NFS service's

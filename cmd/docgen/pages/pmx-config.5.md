@@ -567,28 +567,48 @@ accepting a hollow definition:
   error naming the file and the offending key, rather than being dropped
   silently.
 
-Every configuration error belongs to one lab, so one broken lab never stops
-a command from working on another. A file that cannot be parsed takes its
-lab name from its **name** key when that can still be read, and from the
-file's basename otherwise. A duplicate name puts that name in error. A vnet
-ID that two labs share puts every lab involved in error, and a lab that
+Almost every configuration error belongs to one lab, so one broken lab
+never stops a command from working on another. A file that cannot be parsed
+takes its lab name from its **name** key when that can still be read, and
+from the file's basename otherwise. An inline **labs:** entry whose value
+does not fit the lab schema (**topology.nodes: abc**, for example) is that
+lab's error, with its line and column in config.yml, and the rest of
+config.yml still loads. Inline entries are still decoded permissively, so
+an unknown key inside one is ignored as before, and saving the
+configuration writes a broken entry back unchanged. A duplicate name puts
+that name in error. A vnet ID that two labs share puts every lab involved
+in error, including every definition of a duplicated name, and a lab that
 fails validation (an out-of-range node count, for example) is in error on
 its own. **pmx lab list** shows the healthy labs, then prints each
 misconfigured lab's error on stderr, naming the lab, where it is defined,
 and every issue on its own line, and it still exits 0. A verb that names a
-misconfigured lab prints that lab's error and exits non-zero. Checks that
-span labs, such as the vnet ID collision check, NFS export membership, and
-the **pmx lab create** capacity gate, still count every lab that parsed,
-valid or not. A lab file that could not be parsed at all is left out of
-them with a note on stderr. Because such a file might alias any lab's NFS
-export, no NFS step removes an entry from an export's rw ACL while it
-exists. **pmx lab nfs attach** writes the union of the live ACL and the
-computed member set, and refuses to rewrite an ACL it cannot read. **pmx lab
-nfs detach** refuses to detach an export owner, and a member's detach skips
-the ACL narrowing step and leaves the ACL as it was. Only three failures stop every lab verb, which are
-a malformed **include** pattern, a config.yml that is readable by group or
-other while it sets **default_user_password**, and a configuration that
-could not be loaded at all.
+misconfigured lab prints that lab's error and exits non-zero.
+
+Checks that span labs, such as the vnet ID collision check, NFS export
+membership, and the **pmx lab create** capacity gate, still count every lab
+that parsed, valid or not. The capacity gate counts a misconfigured lab at
+no more than the largest supported node count. A lab that could not be
+parsed at all is left out of those checks, with a note on stderr after the
+command's own output. **pmx lab config add** and **pmx lab net apply**
+proceed with that note, but **pmx lab create** refuses a new lab, one whose
+resource pool does not exist yet, when its vnet already exists, because the
+vnet may belong to the lab pmx cannot read. Because such a lab might also
+alias any lab's NFS export, no NFS step removes an entry from an export's
+rw ACL while it exists. **pmx lab nfs attach** writes the union of the live
+ACL and the computed member set, and refuses to rewrite an ACL it cannot
+read or whose options it would drop. **pmx lab nfs detach** refuses to
+detach an export owner, and a member's detach skips the ACL narrowing step
+and leaves the ACL as it was. A misconfigured member whose management
+subnet cannot be worked out is treated the same way. **pmx lab nfs attach**
+and **pmx lab scale** refuse to act for a lab whose export owner is
+misconfigured, while **pmx lab nfs detach** and **pmx lab nfs status**
+still work.
+
+Only a few failures stop every lab verb, which are a malformed **include**
+pattern, a config.yml whose permissions cannot be checked, a config.yml
+that is readable by group or other while it sets **default_user_password**,
+and a configuration that could not be loaded at all, such as invalid YAML
+or a type error outside **labs:**.
 
 **pmx lab config add <name>** is the normal way to create one of these
 files: it writes a new, fully-commented **<labs_dir>/<name>.yaml** built
