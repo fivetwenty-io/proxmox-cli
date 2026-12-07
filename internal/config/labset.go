@@ -385,7 +385,7 @@ func ResolveLabSet(cfg *Config, configPath string) (*LabSet, error) {
 		}
 	}
 
-	for name, collisions := range vnetIDCollisions(parsed) {
+	for name, collisions := range vnetIDCollisions(parsed, set.Shadowed) {
 		issues[name] = append(issues[name], collisions...)
 	}
 

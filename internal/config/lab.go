@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"math"
 	"net"
 	"regexp"
 	"sort"
@@ -1143,6 +1144,50 @@ func EffectiveRefquotaGB(lab *Lab) int {
 		base += OSDDiskCount(st) * OSDDiskSizeGB(st)
 	}
 	return base
+}
+
+// CapacityReservationGB is EffectiveRefquotaGB made safe for a lab whose
+// config failed validation, which the capacity gate still counts. It counts
+// at most MaxTopologyNodes nodes, treats a negative OSD count or size as 0,
+// saturates instead of overflowing, and never returns less than 0. For a
+// valid lab it returns exactly what EffectiveRefquotaGB returns.
+func CapacityReservationGB(lab *Lab) int64 {
+	if lab.Storage.RefquotaGB > 0 {
+		return int64(lab.Storage.RefquotaGB)
+	}
+	nodes := min(EffectiveTopologyNodes(lab.Topology), MaxTopologyNodes)
+	base := int64(DefaultSingleRefquotaGB)
+	if nodes > 1 {
+		base = int64(nodes) * DefaultClusterRefquotaPerNodeGB
+	}
+	for i := range nodes {
+		_, st := EffectiveNodeSizing(lab, i)
+		base = SaturatingAddGB(base, saturatingMulGB(int64(OSDDiskCount(st)), int64(OSDDiskSizeGB(st))))
+	}
+	return max(base, 0)
+}
+
+// saturatingMulGB multiplies two sizes, treating a negative factor as 0 and
+// returning math.MaxInt64 instead of overflowing.
+func saturatingMulGB(a, b int64) int64 {
+	if a <= 0 || b <= 0 {
+		return 0
+	}
+	if a > math.MaxInt64/b {
+		return math.MaxInt64
+	}
+	return a * b
+}
+
+// SaturatingAddGB adds two sizes, treating a negative one as 0 and returning
+// math.MaxInt64 instead of overflowing. The capacity gate totals
+// CapacityReservationGB results with it.
+func SaturatingAddGB(a, b int64) int64 {
+	a, b = max(a, 0), max(b, 0)
+	if a > math.MaxInt64-b {
+		return math.MaxInt64
+	}
+	return a + b
 }
 
 // DefaultNFSQuotaGB is the fallback ZFS `quota` EffectiveNFSQuotaGB applies

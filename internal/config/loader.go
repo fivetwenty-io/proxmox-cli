@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -563,7 +564,12 @@ func applyVnetIDDefaults(labs map[string]*Lab) {
 // labs or to the same lab. PVE's vnet namespace is cluster-wide, so a
 // collision here would make two labs, or two NICs of one lab, share a vnet
 // the moment either is created. Empty IDs are skipped.
-func vnetIDCollisions(labs map[string]*Lab) map[string][]string {
+//
+// shadowed holds the later definitions of a duplicated lab name, which labs
+// cannot key. Their vnet IDs are checked too, except an ID that an earlier
+// definition of the same name already uses, since that overlap is the
+// duplicate itself and the duplicate error already reports it.
+func vnetIDCollisions(labs map[string]*Lab, shadowed []*Lab) map[string][]string {
 	names := make([]string, 0, len(labs))
 	for name := range labs {
 		names = append(names, name)
@@ -573,6 +579,14 @@ func vnetIDCollisions(labs map[string]*Lab) map[string][]string {
 	byID := make(map[string][]VnetIDUse)
 	for _, name := range names {
 		for _, use := range LabVnetIDUses(name, labs[name]) {
+			byID[use.ID] = append(byID[use.ID], use)
+		}
+	}
+	for _, lab := range shadowed {
+		for _, use := range LabVnetIDUses(lab.Name, lab) {
+			if slices.ContainsFunc(byID[use.ID], func(u VnetIDUse) bool { return u.Lab == lab.Name }) {
+				continue
+			}
 			byID[use.ID] = append(byID[use.ID], use)
 		}
 	}
