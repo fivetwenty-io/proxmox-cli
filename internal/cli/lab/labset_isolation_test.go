@@ -474,14 +474,30 @@ func TestNfsLabRwSharenfsKeepingLive(t *testing.T) {
 		{"off", "rw=@10.10.1.0/24:@10.10.2.0/24,no_root_squash,no_subtree_check,sec=sys"},
 		{"-", "rw=@10.10.1.0/24:@10.10.2.0/24,no_root_squash,no_subtree_check,sec=sys"},
 		{aclTestLiveWithExtra, aclTestUnionWithExtra},
-		{"rw=@10.10.9.0/24", "rw=@10.10.1.0/24:@10.10.2.0/24:@10.10.9.0/24,no_root_squash,no_subtree_check,sec=sys"},
 	} {
 		got, err := nfsLabRwSharenfsKeepingLive(tc.live, cidrs)
 		require.NoError(t, err, tc.live)
 		assert.Equal(t, tc.want, got, tc.live)
 	}
-	_, err := nfsLabRwSharenfsKeepingLive("ro=@10.10.9.0/24", cidrs)
-	assert.Error(t, err)
+}
+
+// TestNfsLabRwSharenfsKeepingLive_RefusesAnyTailItWouldDrop covers every
+// live value whose tail is not exactly the options pmx writes, or that holds
+// a second clause. Rewriting any of them would drop something, such as a ro=
+// grant, so each is refused.
+func TestNfsLabRwSharenfsKeepingLive_RefusesAnyTailItWouldDrop(t *testing.T) {
+	cidrs := []string{"10.10.1.0/24", "10.10.2.0/24"}
+	for _, live := range []string{
+		"ro=@10.10.9.0/24",
+		"rw=@10.10.9.0/24",
+		"rw=@10.10.9.0/24,ro=@10.10.8.0/24,no_root_squash,no_subtree_check,sec=sys",
+		"rw=@10.10.9.0/24,no_root_squash,no_subtree_check,sec=sys,ro=@10.10.8.0/24",
+		"rw=@10.10.9.0/24,root_squash,sec=sys",
+		"rw=@10.10.9.0/24:ro=@10.10.8.0/24,no_root_squash,no_subtree_check,sec=sys",
+	} {
+		_, err := nfsLabRwSharenfsKeepingLive(live, cidrs)
+		assert.Error(t, err, live)
+	}
 }
 
 // --- capacity gate ------------------------------------------------------------

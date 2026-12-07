@@ -324,7 +324,7 @@ func TestNfsDetach_OwnerAlone_NeverRefuses(t *testing.T) {
 // TestResolveNfsExportOwner_Members_SortedDeterministically covers
 // resolveNfsExportOwner directly: the members slice must be sorted by name
 // regardless of the labs map's own (random) iteration order, so
-// nfsMemberMgmtCIDRs' resulting rw= list is deterministic across runs.
+// nfsExportOwner.memberCIDRs' resulting rw= list is deterministic across runs.
 func TestResolveNfsExportOwner_Members_SortedDeterministically(t *testing.T) {
 	owner, member := aliasTestLabs()
 	owner.Name = "pvecpi"

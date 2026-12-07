@@ -697,13 +697,13 @@ func TestConfigVnetIDCollision_WithinTheNewLab(t *testing.T) {
 		Vnets:  []config.LabVnet{{ID: "storage"}, {ID: "wayne"}},
 	}}
 
-	err := configVnetIDCollision(nil, "wayne", lab, false)
+	err := configVnetIDCollision(nil, nil, "wayne", lab, false)
 	require.Error(t, err)
 	assert.ErrorContains(t, err, `vnet ID "wayne" is named twice by this lab`)
 	assert.ErrorContains(t, err, "network.vnets[1].id")
 
 	lab.Network.Vnets[1].ID = "work"
-	require.NoError(t, configVnetIDCollision(nil, "wayne", lab, false))
+	require.NoError(t, configVnetIDCollision(nil, nil, "wayne", lab, false))
 }
 
 // TestConfigAdd_ForceRewriteOfSameLabIsNotACollision covers re-adding a lab

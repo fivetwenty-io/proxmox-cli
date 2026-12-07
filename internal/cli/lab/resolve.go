@@ -1,6 +1,7 @@
 package lab
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -85,6 +86,14 @@ func resolveLab(cmd *cobra.Command, name string) (*config.Lab, error) {
 		return nil, err
 	}
 	return labFromSet(set, name)
+}
+
+// deferredNotes returns a writer that collects stderr notes, and a func that
+// writes them to cmd's stderr. Callers defer the func, so the notes follow
+// the command's own output instead of preceding it.
+func deferredNotes(cmd *cobra.Command) (io.Writer, func()) {
+	var buf bytes.Buffer
+	return &buf, func() { _, _ = io.Copy(cmd.ErrOrStderr(), &buf) }
 }
 
 // resolveLabSet loads the active config via cli.GetDeps(cmd) and resolves

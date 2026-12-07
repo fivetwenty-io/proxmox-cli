@@ -48,7 +48,7 @@ const nfsServerLabRwSharenfsOpts = "no_root_squash,no_subtree_check,sec=sys"
 // nfsLabRwSharenfs renders the rw sharenfs value for an export tree's
 // images/backup datasets: "rw=@<cidr1>:@<cidr2>:...,no_root_squash,
 // no_subtree_check,sec=sys", one "@cidr" token per entry of mgmtCIDRs (which
-// callers must have already sorted — nfsMemberMgmtCIDRs does — so the
+// callers must have already sorted — nfsExportOwner.memberCIDRs does — so the
 // rendered value is deterministic regardless of map-iteration order). A
 // single-entry mgmtCIDRs (today's non-alias shape: a lab is the sole member
 // of its own export) renders byte-identical to this function's pre-alias
@@ -60,25 +60,6 @@ func nfsLabRwSharenfs(mgmtCIDRs []string) string {
 		tokens[i] = "@" + c
 	}
 	return fmt.Sprintf("rw=%s,%s", strings.Join(tokens, ":"), nfsServerLabRwSharenfsOpts)
-}
-
-// nfsMemberMgmtCIDRs resolves each lab in members to its own mgmt /24 CIDR
-// (labMgmtCIDR), sorted lexicographically. Sorting is what makes the
-// resulting nfsLabRwSharenfs value deterministic: two labs attaching in
-// either order against the same shared export must converge to the exact
-// same rw= list, not one that differs only in token order (which would
-// otherwise churn the live sharenfs property on every alternating attach).
-func nfsMemberMgmtCIDRs(members []*config.Lab) ([]string, error) {
-	cidrs := make([]string, 0, len(members))
-	for _, m := range members {
-		c, err := labMgmtCIDR(m.Network)
-		if err != nil {
-			return nil, fmt.Errorf("resolve lab %q's mgmt /24 for NFS export ACLs: %w", m.Name, err)
-		}
-		cidrs = append(cidrs, c)
-	}
-	sort.Strings(cidrs)
-	return cidrs, nil
 }
 
 // nfsServerEnsurePlan is the resolved, host-independent description of the
@@ -94,7 +75,7 @@ type nfsServerEnsurePlan struct {
 	backupDataset    string   // tank/nfs/labs/<ownerName>/backup
 	sharedIsoDataset string   // tank/nfs/shared/iso
 	mgmtCIDR         string   // the ATTACHING lab's own mgmt /24, e.g. "10.254.0.0/24" — used for the firewall/shared-iso steps only
-	rwMemberCIDRs    []string // sorted union of every export member's mgmt /24 (nfsMemberMgmtCIDRs) — the rw sharenfs ACL's actual content
+	rwMemberCIDRs    []string // sorted union of every export member's mgmt /24 (nfsExportOwner.memberCIDRs) — the rw sharenfs ACL's actual content
 	quotaGB          int      // EffectiveNFSQuotaGB(owner lab)
 
 	// keepLiveRwEntries is set when some lab file could not be parsed. That
@@ -103,6 +84,11 @@ type nfsServerEnsurePlan struct {
 	// ensure phase then writes the union of the live rw= entries and
 	// rwMemberCIDRs, never rwMemberCIDRs alone, so no entry is removed.
 	keepLiveRwEntries bool
+
+	// skippedMembers describes each misconfigured member left out of
+	// rwMemberCIDRs because its subnet could not be resolved
+	// (nfsExportOwner.memberCIDRs).
+	skippedMembers []string
 }
 
 // buildNfsServerEnsurePlan resolves lab's server-side ensure plan against
@@ -119,7 +105,7 @@ func buildNfsServerEnsurePlan(lab *config.Lab, eo *nfsExportOwner) (nfsServerEns
 		return nfsServerEnsurePlan{}, fmt.Errorf("resolve lab %q's mgmt /24 for NFS export ACLs: %w", lab.Name, err)
 	}
 
-	rwMemberCIDRs, err := nfsMemberMgmtCIDRs(eo.members)
+	rwMemberCIDRs, skipped, err := eo.memberCIDRs(eo.members)
 	if err != nil {
 		return nfsServerEnsurePlan{}, err
 	}
@@ -135,6 +121,10 @@ func buildNfsServerEnsurePlan(lab *config.Lab, eo *nfsExportOwner) (nfsServerEns
 		mgmtCIDR:         mgmtCIDR,
 		rwMemberCIDRs:    rwMemberCIDRs,
 		quotaGB:          config.EffectiveNFSQuotaGB(owner),
+		skippedMembers:   skipped,
+		// A skipped member's subnet may well be in the live ACL, so the
+		// rewrite must keep the live entries.
+		keepLiveRwEntries: len(skipped) > 0,
 	}, nil
 }
 
@@ -201,9 +191,13 @@ func nfsLabRwSharenfsKeepingLive(live string, cidrs []string) (string, error) {
 	switch live {
 	case "", "off", "-":
 	default:
+		// Only the exact shape this phase writes is understood. Any other
+		// tail, such as a second ro= clause or different options, would be
+		// dropped by the rewrite, so it refuses instead.
 		m := nfsLabRwSharenfsRE.FindStringSubmatch(live)
-		if m == nil {
-			return "", fmt.Errorf("live sharenfs value %q is not a recognized \"rw=@subnet[:@subnet...][,...]\" shape", live)
+		if m == nil || m[2] != ","+nfsServerLabRwSharenfsOpts || strings.Contains(m[1], "=") {
+			return "", fmt.Errorf("live sharenfs value %q is not exactly the \"rw=@subnet[:@subnet...],%s\" "+
+				"shape pmx writes", live, nfsServerLabRwSharenfsOpts)
 		}
 		for t := range strings.SplitSeq(m[1], ":") {
 			add(t)
@@ -544,7 +538,7 @@ func nfsServerDetachExportDataset(ownerName, kind string) string {
 }
 
 // nfsServerDetachRecomputeACL narrows ownerName's images/backup rw sharenfs
-// ACL to remainingCIDRs (sorted — callers pass nfsMemberMgmtCIDRs' own
+// ACL to remainingCIDRs (sorted — callers pass nfsExportOwner.memberCIDRs' own
 // output) over ssh against host, via the same read-then-skip-or-set
 // idempotency nfsZfsEnsureProp uses for attach. Called only when a NON-owner
 // member of a still-multi-member shared export detaches (see runNfsDetach):

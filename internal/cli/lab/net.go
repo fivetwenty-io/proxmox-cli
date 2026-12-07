@@ -152,6 +152,17 @@ func newNetApplyCmd() *cobra.Command {
 				return fmt.Errorf("no node specified: use --node, set PMX_NODE, or configure a default node")
 			}
 
+			// A lab file that could not be parsed has vnet IDs nobody can
+			// read, so the apply continues with a note, printed after the
+			// output, saying the collision check could not consider it.
+			set, err := resolveLabSet(cmd)
+			if err != nil {
+				return err
+			}
+			notes, flushNotes := deferredNotes(cmd)
+			defer flushNotes()
+			noteUnparsedLabFiles(notes, set, configVnetUnparsedConsequence)
+
 			// The SNAT and IPv6 halves of the plan are checked here, not
 			// only where a lab is written (`lab config add`) or first built
 			// (`lab create`): a hand-edited labs.d file reaches this verb

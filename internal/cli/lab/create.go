@@ -296,9 +296,13 @@ func newCreateCmd() *cobra.Command {
 				return fmt.Errorf("no node specified: use --node, set PMX_NODE, or configure a default node")
 			}
 
+			// Notes about lab files the plan could not count print after the
+			// command's own output.
+			notes, flushNotes := deferredNotes(cmd)
+			defer flushNotes()
 			plan, err := buildCreatePlan(
 				cmd.Context(), deps, eff, targetNode, ov.cloneFrom, ov.qdeviceCloneFrom, start, dryRun, force,
-				createDatasetCheck{verb: "lab create"}, cmd.ErrOrStderr())
+				createDatasetCheck{verb: "lab create"}, notes)
 			if err != nil {
 				return err
 			}
@@ -726,12 +730,16 @@ func createCapacityGate(
 	// the stale 1-node figure.
 	labs[eff.Name] = eff
 
+	// CapacityReservationGB bounds what a misconfigured lab can add (its node
+	// count is capped at the topology maximum, nothing goes below 0, and
+	// nothing overflows), so an absurd value in one bad lab can neither hang
+	// the gate nor wrap the total.
 	var reservedGB int64
 	for _, l := range labs {
-		reservedGB += int64(config.EffectiveRefquotaGB(l))
+		reservedGB = config.SaturatingAddGB(reservedGB, config.CapacityReservationGB(l))
 	}
 	for _, l := range set.Shadowed {
-		reservedGB += int64(config.EffectiveRefquotaGB(l))
+		reservedGB = config.SaturatingAddGB(reservedGB, config.CapacityReservationGB(l))
 	}
 	noteUnparsedLabFiles(stderr, set, "the capacity gate left that lab's storage reservation out of the commitment total")
 
@@ -775,8 +783,8 @@ func createCapacityGate(
 	// pool-wide used figure already contains every lab's real consumption,
 	// so summing the two counts each lab twice (once through its unused
 	// quota headroom, once through the bytes it has actually written).
-	committedGB := reservedGB + nfsReservedGB
-	commitRatio := float64(committedGB*bytesPerGB) / float64(totalBytes)
+	committedGB := config.SaturatingAddGB(reservedGB, nfsReservedGB)
+	commitRatio := float64(committedGB) * float64(bytesPerGB) / float64(totalBytes)
 
 	if fillRatio > createCapacityFillRefuseRatio && !force {
 		return "", fmt.Errorf(
@@ -802,6 +810,49 @@ func createCapacityGate(
 		return "", nil
 	}
 	return "capacity gate WARNING: " + strings.Join(notes, "; ") + ".", nil
+}
+
+// createUnparsedVnetRefusal refuses a fresh create (the lab's resource pool
+// does not exist yet) when one of the lab's vnets already exists live while
+// some lab file could not be parsed. The vnet collision check cannot see a
+// broken file's vnets, so the live vnet may belong to that lab, and the
+// create would adopt it. Re-running create on a lab whose pool exists never
+// reaches this, so finishing an existing lab is unaffected.
+func createUnparsedVnetRefusal(deps *cli.Deps, eff *config.Lab, live cluster.ListSdnVnetsResponse) error {
+	set, err := config.ResolveLabSet(deps.Cfg, deps.ConfigPath)
+	if err != nil {
+		return fmt.Errorf("resolve labs: %w", err)
+	}
+	if len(set.Unparsed) == 0 {
+		return nil
+	}
+	ids := make([]string, 0, len(eff.Network.Vnets)+1)
+	ids = append(ids, eff.Network.VnetID)
+	for _, v := range eff.Network.Vnets {
+		ids = append(ids, v.ID)
+	}
+	var existing []string
+	for _, id := range ids {
+		if id == "" {
+			continue
+		}
+		_, found, ferr := findSdnVnet(live, id)
+		if ferr != nil {
+			return fmt.Errorf("decode SDN vnet list: %w", ferr)
+		}
+		if found {
+			existing = append(existing, id)
+		}
+	}
+	if len(existing) == 0 {
+		return nil
+	}
+	return fmt.Errorf(
+		"lab %q: refusing to create the lab, because vnet %s already exists and these lab files could not "+
+			"be parsed, so pmx cannot tell whether one of them owns it: %s; fix or remove each file "+
+			"(`pmx lab config show <name>` prints its error), or give this lab a vnet ID no other lab uses, "+
+			"then create again",
+		eff.Name, strings.Join(existing, ", "), nfsUnparsedFileList(set.Unparsed))
 }
 
 // resourceNotFoundPattern matches PVE's "<kind> '<id>' does not exist" error
@@ -1656,6 +1707,11 @@ func buildCreatePlan(
 	poolExists, err := createFindEntry(poolsResp, func(e createPoolEntry) bool { return e.Poolid == poolID })
 	if err != nil {
 		return nil, fmt.Errorf("decode pool list: %w", err)
+	}
+	if !poolExists {
+		if rerr := createUnparsedVnetRefusal(deps, eff, *vnets); rerr != nil {
+			return nil, rerr
+		}
 	}
 	plan.steps = append(plan.steps, createStep{
 		desc:       fmt.Sprintf("resource pool %q", poolID),

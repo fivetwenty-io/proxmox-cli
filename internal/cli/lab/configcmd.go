@@ -449,11 +449,19 @@ func newConfigAddCmd() *cobra.Command {
 				return fmt.Errorf("lab config add %q: resolve labs: %w", name, resolveErr)
 			}
 			if resolveErr == nil {
-				// Every lab that parsed holds its vnet IDs, valid or not, so
-				// the new lab must not collide with a misconfigured one either.
-				if err := configVnetIDCollision(set.Parsed(), name, lab, flags.Changed("vnet-id")); err != nil {
+				// Every lab that parsed holds its vnet IDs, valid or not, and
+				// so does every later definition of a duplicated name, so the
+				// new lab must not collide with a misconfigured one either.
+				err := configVnetIDCollision(set.Parsed(), set.Shadowed, name, lab, flags.Changed("vnet-id"))
+				if err != nil {
 					return fmt.Errorf("lab config add %q: %w", name, err)
 				}
+				// A lab file that could not be parsed has vnet IDs nobody can
+				// read, so the write proceeds with a note saying the check
+				// could not consider it. The note prints after the output.
+				notes, flushNotes := deferredNotes(cmd)
+				defer flushNotes()
+				noteUnparsedLabFiles(notes, set, configVnetUnparsedConsequence)
 
 				if !force {
 					if labErr, bad := set.Errors[name]; bad {
@@ -517,6 +525,10 @@ func newConfigAddCmd() *cobra.Command {
 	return cmd
 }
 
+// configVnetUnparsedConsequence is what noteUnparsedLabFiles tells the
+// operator a lab file of unknown content means for `lab config add`.
+const configVnetUnparsedConsequence = "the vnet ID collision check could not consider that lab's vnet IDs"
+
 // configVnetIDCollision reports an error when a vnet ID the lab being written
 // names is already named elsewhere. PVE's vnet namespace is cluster-wide, so
 // the lab's primary vnet ID may not equal the primary ID or any
@@ -527,7 +539,9 @@ func newConfigAddCmd() *cobra.Command {
 // the primary ID came from --vnet-id or from the lab name, so the message
 // points at the right source. Labs are scanned in name order so the lab named
 // in the error is deterministic.
-func configVnetIDCollision(labs map[string]*config.Lab, name string, lab *config.Lab, explicit bool) error {
+func configVnetIDCollision(
+	labs map[string]*config.Lab, shadowed []*config.Lab, name string, lab *config.Lab, explicit bool,
+) error {
 	others := make([]string, 0, len(labs))
 	for other := range labs {
 		if other != name {
@@ -539,6 +553,17 @@ func configVnetIDCollision(labs map[string]*config.Lab, name string, lab *config
 	taken := make(map[string]config.VnetIDUse)
 	for _, other := range others {
 		for _, use := range config.LabVnetIDUses(other, labs[other]) {
+			if _, seen := taken[use.ID]; !seen {
+				taken[use.ID] = use
+			}
+		}
+	}
+	// The later definitions of a duplicated name hold their vnet IDs too.
+	for _, other := range shadowed {
+		if other.Name == name {
+			continue
+		}
+		for _, use := range config.LabVnetIDUses(other.Name, other) {
 			if _, seen := taken[use.ID]; !seen {
 				taken[use.ID] = use
 			}

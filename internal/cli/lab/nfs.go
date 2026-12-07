@@ -224,6 +224,9 @@ func runNfsAttach(cmd *cobra.Command, name string, dryRun bool) error {
 	if err != nil {
 		return err
 	}
+	if err := exportOwner.requireHealthyOwner(lab); err != nil {
+		return err
+	}
 
 	node0IP, err := labNodeMgmtIP(lab.Network, 0)
 	if err != nil {
@@ -240,9 +243,14 @@ func runNfsAttach(cmd *cobra.Command, name string, dryRun bool) error {
 	}
 	// A lab file that could not be parsed might be a member of this export,
 	// so the rw ACL rewrite keeps every live entry instead of narrowing to
-	// the members pmx can see.
-	serverPlan.keepLiveRwEntries = len(set.Unparsed) > 0
-	noteNfsACLKept(cmd.ErrOrStderr(), set, exportOwner.owner.Name, nfsACLKeptOnAttach)
+	// the members pmx can see. A misconfigured member whose subnet could not
+	// be resolved has already set the same flag.
+	if len(set.Unparsed) > 0 {
+		serverPlan.keepLiveRwEntries = true
+	}
+	notes, flushNotes := deferredNotes(cmd)
+	defer flushNotes()
+	noteNfsACLKept(notes, exportOwner.owner.Name, nfsACLKeptOnAttach, set.Unparsed, serverPlan.skippedMembers)
 
 	targets := nfsAttachTargets(exportOwner.owner.Name)
 
@@ -465,7 +473,9 @@ func runNfsStatus(cmd *cobra.Command, name string) error {
 	if err != nil {
 		return err
 	}
-	noteUnparsedLabFiles(cmd.ErrOrStderr(), set, nfsMembershipConsequence)
+	notes, flushNotes := deferredNotes(cmd)
+	defer flushNotes()
+	noteUnparsedLabFiles(notes, set, nfsMembershipConsequence)
 
 	node0IP, err := labNodeMgmtIP(lab.Network, 0)
 	if err != nil {
@@ -574,10 +584,10 @@ func runNfsDetach(cmd *cobra.Command, name string, dryRun, yes bool) error {
 	// succeed.
 	if sharesExport && isOwner {
 		return fmt.Errorf(
-			"lab %q: cannot detach: it owns the shared NFS export tank/nfs/labs/%s, still shared by "+
+			"lab %q: cannot detach: it owns the shared NFS export %s/labs/%s, still shared by "+
 				"%s; repoint each member's storage.nfs_export elsewhere (or detach them first) before "+
 				"detaching the owner",
-			name, lab.Name, strings.Join(nfsExportMemberNames(remainingMembers), ", "))
+			name, nfsServerRootDataset, lab.Name, strings.Join(nfsExportMemberNames(remainingMembers), ", "))
 	}
 
 	// A lab file that could not be parsed might alias this lab's export, and
@@ -611,35 +621,44 @@ func runNfsDetach(cmd *cobra.Command, name string, dryRun, yes bool) error {
 	recomputeACL := sharesExport && !isOwner
 
 	// A lab file that could not be parsed might be a member of this export
-	// whose subnet the narrowed ACL would drop, so the narrowing step is
-	// skipped (the rest of the detach still runs) and the ACL is left as it
-	// was. Reaching here with such a file means this lab is not the owner,
-	// since an owner detach refused above.
-	keepACL := recomputeACL && len(set.Unparsed) > 0
+	// whose subnet the narrowed ACL would drop, and so might a misconfigured
+	// member whose subnet cannot be resolved. In either case the narrowing
+	// step is skipped (the rest of the detach still runs) and the ACL is left
+	// as it was. Reaching here with an unparsed file means this lab is not
+	// the owner, since an owner detach refused above.
+	var (
+		remainingCIDRs []string
+		skipped        []string
+	)
+	if recomputeACL {
+		remainingCIDRs, skipped, err = exportOwner.memberCIDRs(remainingMembers)
+		if err != nil {
+			return err
+		}
+	}
+	keepACL := recomputeACL && (len(set.Unparsed) > 0 || len(skipped) > 0)
+	notes, flushNotes := deferredNotes(cmd)
+	defer flushNotes()
 	if keepACL {
 		recomputeACL = false
-		noteNfsACLKept(cmd.ErrOrStderr(), set, exportOwner.owner.Name, nfsACLKeptOnDetach)
+		noteNfsACLKept(notes, exportOwner.owner.Name, nfsACLKeptOnDetach, set.Unparsed, skipped)
 	}
 	keptACLRows := func() [][]string {
 		if !keepACL {
 			return nil
 		}
+		reason := "a lab file could not be parsed"
+		if len(set.Unparsed) == 0 {
+			reason = "a misconfigured member's subnet could not be resolved"
+		}
 		rows := make([][]string, 0, 2)
 		for _, kind := range []string{"images", "backup"} {
 			rows = append(rows, []string{
 				nfsServerDetachExportDataset(exportOwner.owner.Name, kind) + " sharenfs",
-				"skip (rw ACL left as it was, because a lab file could not be parsed)",
+				"skip (rw ACL left as it was, because " + reason + ")",
 			})
 		}
 		return rows
-	}
-
-	var remainingCIDRs []string
-	if recomputeACL {
-		remainingCIDRs, err = nfsMemberMgmtCIDRs(remainingMembers)
-		if err != nil {
-			return err
-		}
 	}
 
 	// dry-run never touches deps.Runner (see cluster.go's runClusterInit for

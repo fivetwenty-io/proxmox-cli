@@ -21,10 +21,56 @@ import (
 // export-owner lab (itself, when it sets no alias or aliases its own name),
 // and every lab across the loaded config — including the owner — whose
 // effective export resolves to that same owner, sorted by name for
-// deterministic ACL ordering (nfsMemberMgmtCIDRs).
+// deterministic ACL ordering (nfsExportOwner.memberCIDRs).
 type nfsExportOwner struct {
 	owner   *config.Lab
 	members []*config.Lab
+
+	// misconfigured names every lab that is in error in the resolved lab
+	// set (a lab that fails validation, or a duplicated name). It is nil when
+	// the ownership was resolved from a plain map, which holds valid labs
+	// only.
+	misconfigured map[string]*config.LabConfigError
+}
+
+// requireHealthyOwner refuses a verb that creates, sizes, or shares the
+// export from the owner's config (nfs attach, and scale's NFS step) when the
+// owner is misconfigured. Detach and status stay allowed, because they never
+// act on the owner's config.
+func (eo *nfsExportOwner) requireHealthyOwner(lab *config.Lab) error {
+	labErr, bad := eo.misconfigured[eo.owner.Name]
+	if !bad {
+		return nil
+	}
+	return fmt.Errorf(
+		"lab %q: its NFS export owner %q is misconfigured, so pmx will not create, size, or share "+
+			"%s/labs/%s from that config; fix the owner first. Its error is:\n%w",
+		lab.Name, eo.owner.Name, nfsServerRootDataset, eo.owner.Name, labErr)
+}
+
+// memberCIDRs resolves each member to its own mgmt /24 (labMgmtCIDR), sorted
+// lexicographically. Sorting makes the resulting nfsLabRwSharenfs value
+// deterministic, so two labs attaching in either order converge on the same
+// rw= list instead of churning the live sharenfs property. A misconfigured
+// member whose subnet cannot be resolved is skipped rather than failing the
+// verb. Each skipped member is described in skipped, with
+// the reason, so the caller can keep the live ACL and say why. A valid
+// member whose subnet cannot be resolved is still a hard error.
+func (eo *nfsExportOwner) memberCIDRs(members []*config.Lab) (cidrs, skipped []string, err error) {
+	cidrs = make([]string, 0, len(members))
+	for _, m := range members {
+		c, cerr := labMgmtCIDR(m.Network)
+		if cerr != nil {
+			if _, bad := eo.misconfigured[m.Name]; bad {
+				skipped = append(skipped, fmt.Sprintf("misconfigured member lab %q has no usable mgmt subnet (%v)", m.Name, cerr))
+				continue
+			}
+			return nil, nil, fmt.Errorf("resolve lab %q's mgmt /24 for NFS export ACLs: %w", m.Name, cerr)
+		}
+		cidrs = append(cidrs, c)
+	}
+	sort.Strings(cidrs)
+	return cidrs, skipped, nil
 }
 
 // resolveNfsExportOwner resolves lab's NFS export ownership against labs
@@ -44,7 +90,7 @@ type nfsExportOwner struct {
 //     one single dataset path.
 //
 // members always includes the owner itself (an owner is trivially a member
-// of its own export), sorted by name so nfsMemberMgmtCIDRs' resulting rw=
+// of its own export), sorted by name so memberCIDRs' resulting rw=
 // list is byte-identical regardless of which member's attach/detach
 // triggered the recompute or map-iteration order.
 func resolveNfsExportOwner(labs map[string]*config.Lab, lab *config.Lab) (*nfsExportOwner, error) {
@@ -71,7 +117,12 @@ func resolveNfsExportOwnerInSet(set *config.LabSet, lab *config.Lab) (*nfsExport
 			}
 		}
 	}
-	return resolveNfsExportOwnerWith(labs, set.Shadowed, lab)
+	eo, err := resolveNfsExportOwnerWith(labs, set.Shadowed, lab)
+	if err != nil {
+		return nil, err
+	}
+	eo.misconfigured = set.Errors
+	return eo, nil
 }
 
 // resolveNfsExportOwnerWith is resolveNfsExportOwner with extra member
@@ -156,10 +207,10 @@ const nfsMembershipConsequence = "the NFS export membership check cannot tell wh
 // config pmx cannot read. The error names every such file.
 func nfsDetachUnparsedOwnerError(name, owner string, unparsed []config.UnparsedLabFile) error {
 	return fmt.Errorf(
-		"lab %q: cannot detach: it owns the NFS export tank/nfs/labs/%s, and pmx cannot tell whether "+
+		"lab %q: cannot detach: it owns the NFS export %s/labs/%s, and pmx cannot tell whether "+
 			"another lab still uses that export because these lab files could not be parsed: %s; fix or "+
 			"remove each file (`pmx lab config show <name>` prints its error), then detach again",
-		name, owner, nfsUnparsedFileList(unparsed))
+		name, nfsServerRootDataset, owner, nfsUnparsedFileList(unparsed))
 }
 
 // nfsUnparsedFileList renders each unparsable lab file as "<path> (lab
@@ -181,16 +232,23 @@ const (
 )
 
 // noteNfsACLKept tells the operator on stderr, in one line, that the owner's
-// rw ACL kept its existing entries because some lab file could not be
-// parsed. lead is nfsACLKeptOnAttach or nfsACLKeptOnDetach. It prints
-// nothing when every lab file parsed.
-func noteNfsACLKept(w io.Writer, set *config.LabSet, owner, lead string) {
-	if len(set.Unparsed) == 0 {
+// rw ACL kept its existing entries, and why. The reasons are the lab files
+// that could not be parsed (unparsed) and the misconfigured members whose
+// subnet could not be resolved (skipped, from memberCIDRs). lead is
+// nfsACLKeptOnAttach or nfsACLKeptOnDetach. It prints nothing when there is
+// no reason.
+func noteNfsACLKept(w io.Writer, owner, lead string, unparsed []config.UnparsedLabFile, skipped []string) {
+	if len(unparsed) == 0 && len(skipped) == 0 {
 		return
 	}
+	reasons := make([]string, 0, len(skipped)+1)
+	if len(unparsed) > 0 {
+		reasons = append(reasons, "these lab files could not be parsed and might belong to a lab that uses "+
+			"this export: "+nfsUnparsedFileList(unparsed))
+	}
+	reasons = append(reasons, skipped...)
 	datasets := nfsServerDetachExportDataset(owner, "images") + " and " + nfsServerDetachExportDataset(owner, "backup")
 	_, _ = fmt.Fprintf(w,
-		"note: "+lead+" because these lab files could not be parsed and might belong to a lab that "+
-			"uses this export: %s; run `pmx lab config show <name>` to see each error\n",
-		datasets, nfsUnparsedFileList(set.Unparsed))
+		"note: "+lead+" because %s; run `pmx lab config show <name>` to see each error\n",
+		datasets, strings.Join(reasons, "; and "))
 }

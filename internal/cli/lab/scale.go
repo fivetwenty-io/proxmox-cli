@@ -133,6 +133,21 @@ func runScale(
 		return err
 	}
 
+	// The NFS step attaches the export owner's tree, so the owner is resolved
+	// and checked here, before the dry-run preview and before any mutation,
+	// rather than after the cluster work of a real run has already happened.
+	set, err := resolveLabSet(cmd)
+	if err != nil {
+		return err
+	}
+	exportOwner, err := resolveNfsExportOwnerInSet(set, lab)
+	if err != nil {
+		return err
+	}
+	if err := exportOwner.requireHealthyOwner(lab); err != nil {
+		return err
+	}
+
 	if nodesFlag == 0 {
 		return fmt.Errorf("--nodes is required (%d-%d)", config.MinTopologyNodes, config.MaxTopologyNodes)
 	}
@@ -280,7 +295,9 @@ func runScale(
 		if targetNode == "" {
 			return fmt.Errorf("no node specified: use --node, set PMX_NODE, or configure a default node")
 		}
-		capNote, capErr := createCapacityGate(ctx, deps, eff, targetNode, force, cmd.ErrOrStderr())
+		notes, flushNotes := deferredNotes(cmd)
+		defer flushNotes()
+		capNote, capErr := createCapacityGate(ctx, deps, eff, targetNode, force, notes)
 		if capErr != nil {
 			return capErr
 		}
@@ -302,7 +319,7 @@ func runScale(
 		}
 	}
 
-	rows, execErr := executeScalePlan(ctx, cmd, deps, lab, eff, plan, targetNode, force, requireContext)
+	rows, execErr := executeScalePlan(ctx, cmd, deps, lab, eff, exportOwner, plan, targetNode, force, requireContext)
 	rows = append(preflightRows, rows...)
 
 	if len(rows) > 0 {
@@ -643,8 +660,8 @@ func renderScalePlanPreview(eff *config.Lab, p scalePlan) output.Result {
 // mid-operation propagates immediately, without rendering a partial plan"
 // convention.
 func executeScalePlan(
-	ctx context.Context, cmd *cobra.Command, deps *cli.Deps, lab, eff *config.Lab, p scalePlan,
-	targetNode string, force, requireContext bool,
+	ctx context.Context, cmd *cobra.Command, deps *cli.Deps, lab, eff *config.Lab, exportOwner *nfsExportOwner,
+	p scalePlan, targetNode string, force, requireContext bool,
 ) ([][]string, error) {
 	name := lab.Name
 	var rows [][]string
@@ -872,20 +889,12 @@ func executeScalePlan(
 	if err != nil {
 		return nil, fmt.Errorf("resolve NFS server IP: %w", err)
 	}
-	// The export paths must come from the lab's export owner (which is the
-	// lab itself unless storage.nfs_export aliases another lab's tree) —
-	// the same resolution `pmx lab nfs attach` performs.
-	set, err := resolveLabSet(cmd)
-	if err != nil {
-		return nil, err
-	}
-	// Only the owner's name is used here, never the member list, so a lab
-	// file that could not be parsed changes nothing this step does and gets
-	// no note (an owner that did not parse fails the resolution instead).
-	exportOwner, err := resolveNfsExportOwnerInSet(set, lab)
-	if err != nil {
-		return nil, err
-	}
+	// The export paths come from the lab's export owner (which is the lab
+	// itself unless storage.nfs_export aliases another lab's tree), the same
+	// resolution `pmx lab nfs attach` performs. runScale resolved and checked
+	// it before any mutation. Only the owner's name is used here, never the
+	// member list, so a lab file that could not be parsed changes nothing
+	// this step does and gets no note.
 	nfsRows, err := nfsEnsureAttached(deps, name, node0IP, server, nfsAttachTargets(exportOwner.owner.Name))
 	if err != nil {
 		return nil, err
