@@ -816,9 +816,16 @@ func createCapacityGate(
 // does not exist yet) when one of the lab's vnets already exists live while
 // some lab file could not be parsed. The vnet collision check cannot see a
 // broken file's vnets, so the live vnet may belong to that lab, and the
-// create would adopt it. Re-running create on a lab whose pool exists never
-// reaches this, so finishing an existing lab is unaffected.
-func createUnparsedVnetRefusal(deps *cli.Deps, eff *config.Lab, live cluster.ListSdnVnetsResponse) error {
+// create would adopt it. A live vnet is not counted when it plausibly came
+// from this lab's own earlier run, which happens when a first run failed
+// after the vnet step and before the pool step. That means its zone equals
+// zoneName, its tag equals the tag this lab configures for it when the zone
+// takes tags (tagAllowed), and its alias equals the alias this lab configures
+// for it, if any. Re-running create on a lab whose pool exists never reaches
+// this, so finishing an existing lab is unaffected.
+func createUnparsedVnetRefusal(
+	deps *cli.Deps, eff *config.Lab, zoneName string, tagAllowed bool, live cluster.ListSdnVnetsResponse,
+) error {
 	set, err := config.ResolveLabSet(deps.Cfg, deps.ConfigPath)
 	if err != nil {
 		return fmt.Errorf("resolve labs: %w", err)
@@ -826,22 +833,32 @@ func createUnparsedVnetRefusal(deps *cli.Deps, eff *config.Lab, live cluster.Lis
 	if len(set.Unparsed) == 0 {
 		return nil
 	}
-	ids := make([]string, 0, len(eff.Network.Vnets)+1)
-	ids = append(ids, eff.Network.VnetID)
+	type wanted struct {
+		id, alias string
+		tag       int
+	}
+	vnets := make([]wanted, 0, len(eff.Network.Vnets)+1)
+	vnets = append(vnets, wanted{eff.Network.VnetID, eff.Network.VnetAlias, eff.Network.VxlanTag})
 	for _, v := range eff.Network.Vnets {
-		ids = append(ids, v.ID)
+		vnets = append(vnets, wanted{v.ID, v.Alias, v.Tag})
 	}
 	var existing []string
-	for _, id := range ids {
-		if id == "" {
+	for _, w := range vnets {
+		if w.id == "" {
 			continue
 		}
-		_, found, ferr := findSdnVnet(live, id)
+		state, found, ferr := findSdnVnet(live, w.id)
 		if ferr != nil {
 			return fmt.Errorf("decode SDN vnet list: %w", ferr)
 		}
-		if found {
-			existing = append(existing, id)
+		if !found {
+			continue
+		}
+		ownRun := state.Zone == zoneName &&
+			(!tagAllowed || w.tag == 0 || int(state.Tag) == w.tag) &&
+			(w.alias == "" || state.Alias == w.alias)
+		if !ownRun {
+			existing = append(existing, w.id)
 		}
 	}
 	if len(existing) == 0 {
@@ -1298,6 +1315,10 @@ func labVnetIDRefusal(name, vnetID string) error {
 type createDatasetCheck struct {
 	verb     string
 	verified bool
+	// skipVnetRefusal skips createUnparsedVnetRefusal. lab scale sets it,
+	// because the lab it grows already exists and scale must never be
+	// refused partway through.
+	skipVnetRefusal bool
 }
 
 // buildCreatePlan queries live PVE state for every resource `pmx lab create`
@@ -1708,8 +1729,8 @@ func buildCreatePlan(
 	if err != nil {
 		return nil, fmt.Errorf("decode pool list: %w", err)
 	}
-	if !poolExists {
-		if rerr := createUnparsedVnetRefusal(deps, eff, *vnets); rerr != nil {
+	if !poolExists && !check.skipVnetRefusal {
+		if rerr := createUnparsedVnetRefusal(deps, eff, zoneName, tagAllowed, *vnets); rerr != nil {
 			return nil, rerr
 		}
 	}

@@ -165,13 +165,23 @@ func TestNetApply_UnparsableLabFile_NotesAndContinues(t *testing.T) {
 // labwayne already exists, with the resource pool present or not.
 func createExistingVnetFixture(t *testing.T, poolExists bool) *testhelper.FakePVE {
 	t.Helper()
+	return createLiveVnetFixture(t, poolExists, []any{}, []any{map[string]any{"vnet": "labwayne", "zone": "labs"}})
+}
+
+// createLiveVnetFixture is createExistingVnetFixture with the live SDN zones
+// and vnets given, answering an empty subnet list for each live vnet.
+func createLiveVnetFixture(t *testing.T, poolExists bool, zones, vnets []any) *testhelper.FakePVE {
+	t.Helper()
 	f := testhelper.NewFakePVE(t)
 	for _, pattern := range []string{"POST /api2/json", "PUT /api2/json", "DELETE /api2/json"} {
 		createForbid(f, t, pattern)
 	}
-	f.HandleJSON("GET /api2/json/cluster/sdn/zones", []any{})
-	f.HandleJSON("GET /api2/json/cluster/sdn/vnets", []any{map[string]any{"vnet": "labwayne", "zone": "labs"}})
-	f.HandleJSON("GET /api2/json/cluster/sdn/vnets/labwayne/subnets", []any{})
+	f.HandleJSON("GET /api2/json/cluster/sdn/zones", zones)
+	f.HandleJSON("GET /api2/json/cluster/sdn/vnets", vnets)
+	for _, v := range vnets {
+		id, _ := v.(map[string]any)["vnet"].(string)
+		f.HandleJSON("GET /api2/json/cluster/sdn/vnets/"+id+"/subnets", []any{})
+	}
 	f.HandleJSON("GET /api2/json/storage", []any{map[string]any{"storage": "tank", "type": "zfspool", "pool": "tank"}})
 	pools := []any{}
 	if poolExists {
@@ -204,6 +214,58 @@ func TestCreate_UnparsableLabFile_ExistingVnet_ExistingLab_Proceeds(t *testing.T
 
 	out, err := runCreateCmd(t, cmd, "wayne", "--node", "node1", "--dry-run")
 	require.NoError(t, err, "re-running create on a lab whose pool exists is unaffected: %s", out)
+}
+
+// partialRunZones is a live vxlan zone, so vnet tags apply.
+func partialRunZones() []any {
+	return []any{map[string]any{"zone": "labs", "type": "vxlan"}}
+}
+
+func TestCreate_UnparsableLabFile_PartialRunVnet_MatchingZoneAndTag_Proceeds(t *testing.T) {
+	cfgPath, _ := writeConfigWithLabFiles(t,
+		&config.Config{Labs: map[string]*config.Lab{"wayne": createTestLab("wayne")}},
+		map[string]string{"gamma.yaml": brokenLabFileBody})
+	f := createLiveVnetFixture(t, false, partialRunZones(), []any{
+		map[string]any{"vnet": "labwayne", "zone": "labs", "tag": 5001, "alias": "lab-wayne"}})
+	cmd := buildCreateCmd(t, cfgPath, f, "node1")
+
+	out, err := runCreateCmd(t, cmd, "wayne", "--node", "node1", "--dry-run")
+	require.NoError(t, err, "a vnet left by this lab's own earlier run does not block create: %s", out)
+}
+
+func TestCreate_UnparsableLabFile_ExistingVnet_DifferentTag_Refuses(t *testing.T) {
+	cfgPath, _ := writeConfigWithLabFiles(t,
+		&config.Config{Labs: map[string]*config.Lab{"wayne": createTestLab("wayne")}},
+		map[string]string{"gamma.yaml": brokenLabFileBody})
+	f := createLiveVnetFixture(t, false, partialRunZones(), []any{
+		map[string]any{"vnet": "labwayne", "zone": "labs", "tag": 5999, "alias": "lab-wayne"}})
+	cmd := buildCreateCmd(t, cfgPath, f, "node1")
+
+	_, err := runCreateCmd(t, cmd, "wayne", "--node", "node1", "--dry-run")
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "vnet labwayne already exists")
+}
+
+func TestCreate_UnparsableLabFile_ExtraVnetCollision_Refuses(t *testing.T) {
+	lab := createTestLab("wayne")
+	lab.Network.Vnets = []config.LabVnet{{ID: "extrawy", Alias: "lab-extra", Tag: 5002}}
+	cfgPath, _ := writeConfigWithLabFiles(t,
+		&config.Config{Labs: map[string]*config.Lab{"wayne": lab}},
+		map[string]string{"gamma.yaml": brokenLabFileBody})
+	f := createLiveVnetFixture(t, false, partialRunZones(), []any{
+		map[string]any{"vnet": "labwayne", "zone": "labs", "tag": 5001, "alias": "lab-wayne"},
+		map[string]any{"vnet": "extrawy", "zone": "labs", "tag": 7777, "alias": "other"}})
+	cmd := buildCreateCmd(t, cfgPath, f, "node1")
+
+	_, err := runCreateCmd(t, cmd, "wayne", "--node", "node1", "--dry-run")
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "vnet extrawy already exists")
+	assert.NotContains(t, err.Error(), "labwayne already")
+}
+
+func TestScaleDatasetCheck_SkipsUnparsedVnetRefusal(t *testing.T) {
+	assert.True(t, scaleDatasetCheck.skipVnetRefusal)
+	assert.False(t, createDatasetCheck{verb: "lab create"}.skipVnetRefusal)
 }
 
 func TestCreate_AllLabsParse_ExistingVnet_FreshLab_Proceeds(t *testing.T) {
