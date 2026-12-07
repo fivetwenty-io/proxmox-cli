@@ -172,6 +172,15 @@ func createExistingVnetFixture(t *testing.T, poolExists bool) *testhelper.FakePV
 // and vnets given, answering an empty subnet list for each live vnet.
 func createLiveVnetFixture(t *testing.T, poolExists bool, zones, vnets []any) *testhelper.FakePVE {
 	t.Helper()
+	return createLiveVnetSubnetsFixture(t, poolExists, zones, vnets, nil)
+}
+
+// createLiveVnetSubnetsFixture is createLiveVnetFixture with the live subnet
+// list of chosen vnets given by vnet ID; any other vnet has no subnets.
+func createLiveVnetSubnetsFixture(
+	t *testing.T, poolExists bool, zones, vnets []any, subnets map[string][]any,
+) *testhelper.FakePVE {
+	t.Helper()
 	f := testhelper.NewFakePVE(t)
 	for _, pattern := range []string{"POST /api2/json", "PUT /api2/json", "DELETE /api2/json"} {
 		createForbid(f, t, pattern)
@@ -180,7 +189,11 @@ func createLiveVnetFixture(t *testing.T, poolExists bool, zones, vnets []any) *t
 	f.HandleJSON("GET /api2/json/cluster/sdn/vnets", vnets)
 	for _, v := range vnets {
 		id, _ := v.(map[string]any)["vnet"].(string)
-		f.HandleJSON("GET /api2/json/cluster/sdn/vnets/"+id+"/subnets", []any{})
+		list := subnets[id]
+		if list == nil {
+			list = []any{}
+		}
+		f.HandleJSON("GET /api2/json/cluster/sdn/vnets/"+id+"/subnets", list)
 	}
 	f.HandleJSON("GET /api2/json/storage", []any{map[string]any{"storage": "tank", "type": "zfspool", "pool": "tank"}})
 	pools := []any{}
@@ -244,6 +257,40 @@ func TestCreate_UnparsableLabFile_ExistingVnet_DifferentTag_Refuses(t *testing.T
 	_, err := runCreateCmd(t, cmd, "wayne", "--node", "node1", "--dry-run")
 	require.Error(t, err)
 	assert.ErrorContains(t, err, "vnet labwayne already exists")
+}
+
+// simpleZoneSubnetCreate runs a create dry-run for lab wayne against a live
+// simple-zone vnet labwayne carrying the given subnets.
+func simpleZoneSubnetCreate(t *testing.T, subnets []any) (string, error) {
+	t.Helper()
+	cfgPath, _ := writeConfigWithLabFiles(t,
+		&config.Config{Labs: map[string]*config.Lab{"wayne": createTestLab("wayne")}},
+		map[string]string{"gamma.yaml": brokenLabFileBody})
+	f := createLiveVnetSubnetsFixture(t, false,
+		[]any{map[string]any{"zone": "labs", "type": "simple"}},
+		[]any{map[string]any{"vnet": "labwayne", "zone": "labs", "alias": "lab-wayne"}},
+		map[string][]any{"labwayne": subnets})
+	cmd := buildCreateCmd(t, cfgPath, f, "node1")
+	return runCreateCmd(t, cmd, "wayne", "--node", "node1", "--dry-run")
+}
+
+func TestCreate_UnparsableLabFile_SimpleZone_DifferentSubnetCIDR_Refuses(t *testing.T) {
+	_, err := simpleZoneSubnetCreate(t, []any{
+		map[string]any{"subnet": "labs-192.168.99.0-24", "cidr": "192.168.99.0/24", "zone": "labs"}})
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "vnet labwayne already exists")
+}
+
+func TestCreate_UnparsableLabFile_SimpleZone_MatchingSubnetCIDR_Proceeds(t *testing.T) {
+	cidr := createTestLab("wayne").Network.CIDR
+	out, err := simpleZoneSubnetCreate(t, []any{
+		map[string]any{"subnet": "labs-x", "cidr": cidr, "zone": "labs"}})
+	require.NoError(t, err, "a vnet whose subnet is this lab's CIDR is its own: %s", out)
+}
+
+func TestCreate_UnparsableLabFile_SimpleZone_NoSubnets_Proceeds(t *testing.T) {
+	out, err := simpleZoneSubnetCreate(t, nil)
+	require.NoError(t, err, "a vnet with no subnets is a partial run's own: %s", out)
 }
 
 func TestCreate_UnparsableLabFile_ExtraVnetCollision_Refuses(t *testing.T) {

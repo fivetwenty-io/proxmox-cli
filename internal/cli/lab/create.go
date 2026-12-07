@@ -820,11 +820,16 @@ func createCapacityGate(
 // from this lab's own earlier run, which happens when a first run failed
 // after the vnet step and before the pool step. That means its zone equals
 // zoneName, its tag equals the tag this lab configures for it when the zone
-// takes tags (tagAllowed), and its alias equals the alias this lab configures
-// for it, if any. Re-running create on a lab whose pool exists never reaches
+// takes tags (tagAllowed), its alias equals the alias this lab configures
+// for it, if any, and its subnets are either empty (the subnet step follows
+// the vnet step, so a partial run can leave none) or include one whose CIDR
+// equals the CIDR this lab configures for the vnet. The subnet check applies
+// in every zone type: a simple zone takes no tags, and every lab shares the
+// default one, so without it any vnet with the same ID would pass. A failure
+// to list a vnet's subnets is returned, not guessed around. Re-running create on a lab whose pool exists never reaches
 // this, so finishing an existing lab is unaffected.
 func createUnparsedVnetRefusal(
-	deps *cli.Deps, eff *config.Lab, zoneName string, tagAllowed bool, live cluster.ListSdnVnetsResponse,
+	ctx context.Context, ac *apiclient.APIClient, deps *cli.Deps, eff *config.Lab, zoneName string, tagAllowed bool, live cluster.ListSdnVnetsResponse,
 ) error {
 	set, err := config.ResolveLabSet(deps.Cfg, deps.ConfigPath)
 	if err != nil {
@@ -834,13 +839,13 @@ func createUnparsedVnetRefusal(
 		return nil
 	}
 	type wanted struct {
-		id, alias string
-		tag       int
+		id, alias, cidr string
+		tag             int
 	}
 	vnets := make([]wanted, 0, len(eff.Network.Vnets)+1)
-	vnets = append(vnets, wanted{eff.Network.VnetID, eff.Network.VnetAlias, eff.Network.VxlanTag})
+	vnets = append(vnets, wanted{eff.Network.VnetID, eff.Network.VnetAlias, eff.Network.CIDR, eff.Network.VxlanTag})
 	for _, v := range eff.Network.Vnets {
-		vnets = append(vnets, wanted{v.ID, v.Alias, v.Tag})
+		vnets = append(vnets, wanted{v.ID, v.Alias, v.CIDR, v.Tag})
 	}
 	var existing []string
 	for _, w := range vnets {
@@ -857,6 +862,19 @@ func createUnparsedVnetRefusal(
 		ownRun := state.Zone == zoneName &&
 			(!tagAllowed || w.tag == 0 || int(state.Tag) == w.tag) &&
 			(w.alias == "" || state.Alias == w.alias)
+		if ownRun {
+			subnets, serr := createListVnetSubnets(ctx, ac, w.id, true)
+			if serr != nil {
+				return fmt.Errorf("check subnets of existing vnet %q: %w", w.id, serr)
+			}
+			if len(subnets) > 0 {
+				_, hasCIDR, derr := findSdnSubnet(subnets, w.cidr)
+				if derr != nil {
+					return fmt.Errorf("decode SDN subnet list of vnet %q: %w", w.id, derr)
+				}
+				ownRun = hasCIDR
+			}
+		}
 		if !ownRun {
 			existing = append(existing, w.id)
 		}
@@ -1730,7 +1748,7 @@ func buildCreatePlan(
 		return nil, fmt.Errorf("decode pool list: %w", err)
 	}
 	if !poolExists && !check.skipVnetRefusal {
-		if rerr := createUnparsedVnetRefusal(deps, eff, zoneName, tagAllowed, *vnets); rerr != nil {
+		if rerr := createUnparsedVnetRefusal(ctx, ac, deps, eff, zoneName, tagAllowed, *vnets); rerr != nil {
 			return nil, rerr
 		}
 	}
