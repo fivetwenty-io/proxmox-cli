@@ -191,7 +191,12 @@ func newNfsAttachCmd() *cobra.Command {
 			"whose own nfs_export resolves to the same owner, so attaching any one member " +
 			"converges the whole group's ACL.\n\n" +
 			"The named owner lab must exist, and must not itself point nfs_export at a third " +
-			"lab.",
+			"lab.\n\n" +
+			"A lab file that cannot be parsed might belong to a lab that shares this export, so " +
+			"while such a file exists the rw ACL is never narrowed. Attach then writes the union " +
+			"of the live ACL already on the server and the computed member set, and prints a note " +
+			"on stderr naming each such file. If the live ACL cannot be read, or is not an rw= " +
+			"subnet list, attach refuses to rewrite it rather than guess.",
 		Example: `  pmx lab nfs attach wayne
   pmx lab nfs attach wayne --dry-run`,
 		Args: cobra.ExactArgs(1),
@@ -219,7 +224,6 @@ func runNfsAttach(cmd *cobra.Command, name string, dryRun bool) error {
 	if err != nil {
 		return err
 	}
-	noteUnparsedLabFiles(cmd.ErrOrStderr(), set, nfsMembershipConsequence)
 
 	node0IP, err := labNodeMgmtIP(lab.Network, 0)
 	if err != nil {
@@ -234,6 +238,11 @@ func runNfsAttach(cmd *cobra.Command, name string, dryRun bool) error {
 	if err != nil {
 		return err
 	}
+	// A lab file that could not be parsed might be a member of this export,
+	// so the rw ACL rewrite keeps every live entry instead of narrowing to
+	// the members pmx can see.
+	serverPlan.keepLiveRwEntries = len(set.Unparsed) > 0
+	noteNfsACLKept(cmd.ErrOrStderr(), set, exportOwner.owner.Name, nfsACLKeptOnAttach)
 
 	targets := nfsAttachTargets(exportOwner.owner.Name)
 
@@ -522,7 +531,9 @@ func newNfsDetachCmd() *cobra.Command {
 			"A lab file that cannot be parsed at all might alias any lab's export. While such a " +
 			"file exists, detaching an export owner is refused, and that includes a non-aliased " +
 			"lab, which owns its own export. The error names each such file. Detaching a member " +
-			"that aliases another lab's export still proceeds, with a note naming the file.",
+			"that aliases another lab's export still proceeds, but it skips the rw ACL narrowing " +
+			"step and leaves the owner's ACL as it was, since that file's lab might still need an " +
+			"entry in it. A note on stderr names each such file.",
 		Example: `  pmx lab nfs detach wayne --yes
   pmx lab nfs detach wayne --dry-run`,
 		Args: cobra.ExactArgs(1),
@@ -575,7 +586,6 @@ func runNfsDetach(cmd *cobra.Command, name string, dryRun, yes bool) error {
 	if isOwner && len(set.Unparsed) > 0 {
 		return nfsDetachUnparsedOwnerError(name, lab.Name, set.Unparsed)
 	}
-	noteUnparsedLabFiles(cmd.ErrOrStderr(), set, nfsMembershipConsequence)
 
 	node0IP, err := labNodeMgmtIP(lab.Network, 0)
 	if err != nil {
@@ -599,6 +609,30 @@ func runNfsDetach(cmd *cobra.Command, name string, dryRun, yes bool) error {
 	// call at all, matching this command's own "never touches SERVER-side
 	// state" contract for that (today's default) case.
 	recomputeACL := sharesExport && !isOwner
+
+	// A lab file that could not be parsed might be a member of this export
+	// whose subnet the narrowed ACL would drop, so the narrowing step is
+	// skipped (the rest of the detach still runs) and the ACL is left as it
+	// was. Reaching here with such a file means this lab is not the owner,
+	// since an owner detach refused above.
+	keepACL := recomputeACL && len(set.Unparsed) > 0
+	if keepACL {
+		recomputeACL = false
+		noteNfsACLKept(cmd.ErrOrStderr(), set, exportOwner.owner.Name, nfsACLKeptOnDetach)
+	}
+	keptACLRows := func() [][]string {
+		if !keepACL {
+			return nil
+		}
+		rows := make([][]string, 0, 2)
+		for _, kind := range []string{"images", "backup"} {
+			rows = append(rows, []string{
+				nfsServerDetachExportDataset(exportOwner.owner.Name, kind) + " sharenfs",
+				"skip (rw ACL left as it was, because a lab file could not be parsed)",
+			})
+		}
+		return rows
+	}
 
 	var remainingCIDRs []string
 	if recomputeACL {
@@ -627,6 +661,7 @@ func runNfsDetach(cmd *cobra.Command, name string, dryRun, yes bool) error {
 				})
 			}
 		}
+		rows = append(rows, keptACLRows()...)
 		return deps.Out.Render(cmd.OutOrStdout(), output.Result{Headers: headers, Rows: rows}, deps.Format)
 	}
 
@@ -685,6 +720,7 @@ func runNfsDetach(cmd *cobra.Command, name string, dryRun, yes bool) error {
 		}
 		rows = append(rows, aclRows...)
 	}
+	rows = append(rows, keptACLRows()...)
 
 	rows = append(rows, []string{"summary", fmt.Sprintf("lab %q: NFS storage detached.", name)})
 	return deps.Out.Render(cmd.OutOrStdout(), output.Result{Headers: headers, Rows: rows}, deps.Format)

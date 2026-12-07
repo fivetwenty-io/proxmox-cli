@@ -2,6 +2,7 @@ package lab
 
 import (
 	"fmt"
+	"io"
 	"sort"
 	"strings"
 
@@ -154,13 +155,42 @@ const nfsMembershipConsequence = "the NFS export membership check cannot tell wh
 // storage.nfs_export to the owner, so detaching could strand a lab whose
 // config pmx cannot read. The error names every such file.
 func nfsDetachUnparsedOwnerError(name, owner string, unparsed []config.UnparsedLabFile) error {
-	files := make([]string, len(unparsed))
-	for i, u := range unparsed {
-		files[i] = fmt.Sprintf("%s (lab %q)", u.Path, u.Name)
-	}
 	return fmt.Errorf(
 		"lab %q: cannot detach: it owns the NFS export tank/nfs/labs/%s, and pmx cannot tell whether "+
 			"another lab still uses that export because these lab files could not be parsed: %s; fix or "+
 			"remove each file (`pmx lab config show <name>` prints its error), then detach again",
-		name, owner, strings.Join(files, ", "))
+		name, owner, nfsUnparsedFileList(unparsed))
+}
+
+// nfsUnparsedFileList renders each unparsable lab file as "<path> (lab
+// "<name>")", comma-separated.
+func nfsUnparsedFileList(unparsed []config.UnparsedLabFile) string {
+	files := make([]string, len(unparsed))
+	for i, u := range unparsed {
+		files[i] = fmt.Sprintf("%s (lab %q)", u.Path, u.Name)
+	}
+	return strings.Join(files, ", ")
+}
+
+// nfsACLKeptOnAttach and nfsACLKeptOnDetach are the lead clauses of the
+// note noteNfsACLKept prints. Each %s is the owner's images and backup
+// dataset pair.
+const (
+	nfsACLKeptOnAttach = "kept every existing entry in the rw ACL of %s"
+	nfsACLKeptOnDetach = "left the rw ACL of %s as it was, instead of removing this lab's subnet,"
+)
+
+// noteNfsACLKept tells the operator on stderr, in one line, that the owner's
+// rw ACL kept its existing entries because some lab file could not be
+// parsed. lead is nfsACLKeptOnAttach or nfsACLKeptOnDetach. It prints
+// nothing when every lab file parsed.
+func noteNfsACLKept(w io.Writer, set *config.LabSet, owner, lead string) {
+	if len(set.Unparsed) == 0 {
+		return
+	}
+	datasets := nfsServerDetachExportDataset(owner, "images") + " and " + nfsServerDetachExportDataset(owner, "backup")
+	_, _ = fmt.Fprintf(w,
+		"note: "+lead+" because these lab files could not be parsed and might belong to a lab that "+
+			"uses this export: %s; run `pmx lab config show <name>` to see each error\n",
+		datasets, nfsUnparsedFileList(set.Unparsed))
 }

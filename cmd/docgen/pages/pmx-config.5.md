@@ -580,9 +580,12 @@ misconfigured lab prints that lab's error and exits non-zero. Checks that
 span labs, such as the vnet ID collision check, NFS export membership, and
 the **pmx lab create** capacity gate, still count every lab that parsed,
 valid or not. A lab file that could not be parsed at all is left out of
-them with a note on stderr, except that **pmx lab nfs detach** refuses to
-detach an NFS export owner while such a file exists, because that file
-might alias the export. Only three failures stop every lab verb, which are
+them with a note on stderr. Because such a file might alias any lab's NFS
+export, no NFS step removes an entry from an export's rw ACL while it
+exists. **pmx lab nfs attach** writes the union of the live ACL and the
+computed member set, and refuses to rewrite an ACL it cannot read. **pmx lab
+nfs detach** refuses to detach an export owner, and a member's detach skips
+the ACL narrowing step and leaves the ACL as it was. Only three failures stop every lab verb, which are
 a malformed **include** pattern, a config.yml that is readable by group or
 other while it sets **default_user_password**, and a configuration that
 could not be loaded at all.

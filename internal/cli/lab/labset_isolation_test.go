@@ -16,6 +16,7 @@ import (
 
 	"github.com/fivetwenty-io/proxmox-cli/internal/cli"
 	"github.com/fivetwenty-io/proxmox-cli/internal/config"
+	"github.com/fivetwenty-io/proxmox-cli/internal/exec"
 	"github.com/fivetwenty-io/proxmox-cli/internal/output"
 	"github.com/fivetwenty-io/proxmox-cli/internal/testhelper"
 )
@@ -269,8 +270,11 @@ func TestNfsDetach_MemberProceedsWithOneNoteAboutUnparsableFile(t *testing.T) {
 	stdout, stderr, err := runGuestCmdSplit(cmd, "detach", "pvecpiaz2", "--dry-run")
 	require.NoError(t, err)
 	assert.Contains(t, stdout, "pvesm remove nfs-images")
-	assert.Equal(t, 1, strings.Count(stderr, "note: left out lab file "+filepath.Join(labsDir, "gamma.yaml")),
-		"stderr: %s", stderr)
+	assert.Contains(t, stdout, "skip (rw ACL left as it was")
+	assert.NotContains(t, stdout, "zfs set sharenfs", "the ACL narrowing step is skipped")
+	assert.Equal(t, 1, strings.Count(stderr, "note: left the rw ACL of tank/nfs/labs/pvecpi/images and "+
+		"tank/nfs/labs/pvecpi/backup as it was"), "stderr: %s", stderr)
+	assert.Contains(t, stderr, filepath.Join(labsDir, "gamma.yaml")+` (lab "gamma")`)
 	assert.Empty(t, fake.Calls)
 }
 
@@ -284,11 +288,200 @@ func TestNfsAttach_DryRun_NotesUnparsableFileOnceAndProceeds(t *testing.T) {
 	stdout, stderr, err := runGuestCmdSplit(cmd, "attach", "wayne", "--dry-run")
 	require.NoError(t, err)
 	assert.Contains(t, stdout, "pvesm add nfs nfs-images")
-	assert.Equal(t, 1, strings.Count(stderr, "note: left out lab file "+filepath.Join(labsDir, "gamma.yaml")),
-		"stderr: %s", stderr)
-	assert.Contains(t, stderr, "`pmx lab config show gamma`")
+	assert.Contains(t, stdout, "ensure tank/nfs/labs/wayne/images's sharenfs rw= list includes @"+
+		nfsServerTestMgmtCIDR+", keeping every existing entry")
+	assert.NotContains(t, stdout, "zfs set sharenfs=rw=")
+	assert.Equal(t, 1, strings.Count(stderr, "note: kept every existing entry in the rw ACL of "+
+		"tank/nfs/labs/wayne/images and tank/nfs/labs/wayne/backup"), "stderr: %s", stderr)
+	assert.Contains(t, stderr, filepath.Join(labsDir, "gamma.yaml")+` (lab "gamma")`)
 	assert.NotContains(t, stderr, `lab "beta"`, "a misconfigured lab that parsed needs no note")
 	assert.Empty(t, fake.Calls)
+}
+
+// --- NFS rw ACL with an unparsable lab file ----------------------------------
+
+// aclTestLiveWithExtra is a live rw ACL holding the owner's subnet plus
+// 10.10.9.0/24, which no lab pmx can parse claims. It stands in for the
+// subnet of a lab whose file is broken.
+const aclTestLiveWithExtra = "rw=@10.10.1.0/24:@10.10.9.0/24,no_root_squash,no_subtree_check,sec=sys"
+
+// aclTestUnionWithExtra is the union of aclTestLiveWithExtra and both alias
+// labs' subnets.
+const aclTestUnionWithExtra = "rw=@10.10.1.0/24:@10.10.2.0/24:@10.10.9.0/24,no_root_squash,no_subtree_check,sec=sys"
+
+// aclTestAttachFake scripts a member attach whose images and backup datasets
+// already exist and whose live rw ACLs are both live.
+func aclTestAttachFake(live string) *exec.FakeRunner {
+	return exec.Fake(
+		exec.FakeResponse{},                                   // zfs list images: exists
+		exec.FakeResponse{},                                   // zfs list backup: exists
+		exec.FakeResponse{Stdout: "200G"},                     // zfs get quota: already right
+		exec.FakeResponse{Stdout: live},                       // zfs get sharenfs images
+		exec.FakeResponse{},                                   // zfs set sharenfs images
+		exec.FakeResponse{Stdout: live},                       // zfs get sharenfs backup
+		exec.FakeResponse{},                                   // zfs set sharenfs backup
+		exec.FakeResponse{Stdout: "ro=@10.10.2.0/24,sec=sys"}, // zfs get sharenfs shared/iso: already listed
+		exec.FakeResponse{Stdout: `{"storage":"nfs-images","content":"images,import,snippets,iso"}`},
+		exec.FakeResponse{Stdout: `{"storage":"nfs-backup","content":"backup"}`},
+		exec.FakeResponse{Stdout: `{"storage":"shared-iso","content":"iso,vztmpl"}`},
+	)
+}
+
+// runACLTestAttach attaches pvecpiaz2 against cfgPath with fake and returns
+// stdout, stderr, and the error.
+func runACLTestAttach(t *testing.T, cfgPath string, fake *exec.FakeRunner) (stdout, stderr string, err error) {
+	t.Helper()
+	cmd, f := buildNfsServerCmdWithPVE(t, cfgPath, fake)
+	f.HandleJSON("GET /api2/json/nodes/"+nfsServerTestNode+"/firewall/rules", []any{
+		map[string]any{"pos": 0, "type": "in", "action": "ACCEPT", "enable": 1, "source": "10.10.2.0/24",
+			"comment": nfsFirewallRuleComment("pvecpiaz2", "NFS", "2049")},
+		map[string]any{"pos": 1, "type": "in", "action": "ACCEPT", "enable": 1, "source": "10.10.2.0/24",
+			"comment": nfsFirewallRuleComment("pvecpiaz2", "rpcbind", "111")},
+	})
+	return runGuestCmdSplit(cmd, "attach", "pvecpiaz2")
+}
+
+func TestNfsAttach_UnparsableSibling_KeepsLiveACLEntries(t *testing.T) {
+	owner, member := aliasTestLabs()
+	cfgPath, labsDir := writeConfigWithLabFiles(t,
+		&config.Config{Labs: map[string]*config.Lab{"pvecpi": owner, "pvecpiaz2": member}},
+		map[string]string{"gamma.yaml": brokenLabFileBody})
+	fake := aclTestAttachFake(aclTestLiveWithExtra)
+
+	_, stderr, err := runACLTestAttach(t, cfgPath, fake)
+	require.NoError(t, err)
+	require.GreaterOrEqual(t, len(fake.Calls), 7)
+	assert.Equal(t, append(append([]string{}, nfsServerSSHDest...), "zfs", "set", "sharenfs="+aclTestUnionWithExtra,
+		"tank/nfs/labs/pvecpi/images"), fake.Calls[4].Args, "the extra live subnet must survive")
+	assert.Equal(t, append(append([]string{}, nfsServerSSHDest...), "zfs", "set", "sharenfs="+aclTestUnionWithExtra,
+		"tank/nfs/labs/pvecpi/backup"), fake.Calls[6].Args, "the extra live subnet must survive")
+	assert.Equal(t, 1, strings.Count(stderr, "note: kept every existing entry in the rw ACL of "+
+		"tank/nfs/labs/pvecpi/images and tank/nfs/labs/pvecpi/backup"), "stderr: %s", stderr)
+	assert.Contains(t, stderr, filepath.Join(labsDir, "gamma.yaml")+` (lab "gamma")`)
+}
+
+func TestNfsAttach_AllLabsParse_ACLStillNarrowsToMembers(t *testing.T) {
+	owner, member := aliasTestLabs()
+	cfgPath, _ := writeConfigWithLabFiles(t,
+		&config.Config{Labs: map[string]*config.Lab{"pvecpi": owner, "pvecpiaz2": member}}, nil)
+	fake := aclTestAttachFake(aclTestLiveWithExtra)
+
+	_, stderr, err := runACLTestAttach(t, cfgPath, fake)
+	require.NoError(t, err)
+	require.GreaterOrEqual(t, len(fake.Calls), 7)
+	assert.Equal(t, append(append([]string{}, nfsServerSSHDest...), "zfs", "set", "sharenfs="+aliasTestUnionRwSharenfs,
+		"tank/nfs/labs/pvecpi/images"), fake.Calls[4].Args, "with every lab parsed, the ACL is exactly the members")
+	assert.Equal(t, append(append([]string{}, nfsServerSSHDest...), "zfs", "set", "sharenfs="+aliasTestUnionRwSharenfs,
+		"tank/nfs/labs/pvecpi/backup"), fake.Calls[6].Args)
+	assert.NotContains(t, stderr, "note:")
+}
+
+func TestNfsAttach_UnparsableSibling_UnreadableLiveACL_RefusesRewrite(t *testing.T) {
+	owner, member := aliasTestLabs()
+	cfgPath, _ := writeConfigWithLabFiles(t,
+		&config.Config{Labs: map[string]*config.Lab{"pvecpi": owner, "pvecpiaz2": member}},
+		map[string]string{"gamma.yaml": brokenLabFileBody})
+
+	for _, tc := range []struct {
+		name string
+		get  exec.FakeResponse
+	}{
+		{"read fails", exec.FakeResponse{ExitCode: 1, Stderr: "cannot open dataset"}},
+		{"unrecognized shape", exec.FakeResponse{Stdout: "ro=@10.10.9.0/24,sec=sys"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fake := exec.Fake(
+				exec.FakeResponse{},               // zfs list images: exists
+				exec.FakeResponse{},               // zfs list backup: exists
+				exec.FakeResponse{Stdout: "200G"}, // zfs get quota: already right
+				tc.get,                            // zfs get sharenfs images
+			)
+			_, _, err := runACLTestAttach(t, cfgPath, fake)
+			require.Error(t, err)
+			assert.ErrorContains(t, err, "refusing to rewrite the rw ACL")
+			require.Len(t, fake.Calls, 4, "no sharenfs write after the refusal")
+			for _, call := range fake.Calls {
+				assert.NotContains(t, call.Args, "set")
+			}
+		})
+	}
+}
+
+func TestNfsDetach_UnparsableSibling_MemberSkipsACLNarrowing(t *testing.T) {
+	owner, member := aliasTestLabs()
+	cfgPath, labsDir := writeConfigWithLabFiles(t,
+		&config.Config{Labs: map[string]*config.Lab{"pvecpi": owner, "pvecpiaz2": member}},
+		map[string]string{"gamma.yaml": brokenLabFileBody})
+	fake := exec.Fake(
+		exec.FakeResponse{Stdout: `{"storage":"nfs-images"}`}, // configured
+		exec.FakeResponse{}, // remove
+		exec.FakeResponse{Stdout: `{"storage":"nfs-backup"}`}, // configured
+		exec.FakeResponse{}, // remove
+		exec.FakeResponse{Stdout: `{"storage":"shared-iso"}`}, // configured
+		exec.FakeResponse{},                             // remove
+		exec.FakeResponse{Stdout: aclTestLiveWithExtra}, // only read if narrowing wrongly ran
+		exec.FakeResponse{},
+		exec.FakeResponse{Stdout: aclTestLiveWithExtra},
+		exec.FakeResponse{},
+	)
+	cmd, _ := buildNfsServerCmdWithPVE(t, cfgPath, fake)
+
+	stdout, stderr, err := runGuestCmdSplit(cmd, "detach", "pvecpiaz2", "--yes")
+	require.NoError(t, err)
+	assert.Contains(t, stdout, "removed")
+	assert.Contains(t, stdout, "skip (rw ACL left as it was")
+	require.Len(t, fake.Calls, 6, "the client-side removes still run, and the server ACL is never touched")
+	for _, call := range fake.Calls {
+		assert.NotContains(t, strings.Join(call.Args, " "), "sharenfs")
+	}
+	assert.Equal(t, 1, strings.Count(stderr, "note: left the rw ACL of tank/nfs/labs/pvecpi/images and "+
+		"tank/nfs/labs/pvecpi/backup as it was"), "stderr: %s", stderr)
+	assert.Contains(t, stderr, filepath.Join(labsDir, "gamma.yaml")+` (lab "gamma")`)
+}
+
+func TestNfsDetach_AllLabsParse_MemberStillNarrowsACL(t *testing.T) {
+	owner, member := aliasTestLabs()
+	cfgPath, _ := writeConfigWithLabFiles(t,
+		&config.Config{Labs: map[string]*config.Lab{"pvecpi": owner, "pvecpiaz2": member}}, nil)
+	fake := exec.Fake(
+		exec.FakeResponse{Stdout: `{"storage":"nfs-images"}`}, // configured
+		exec.FakeResponse{}, // remove
+		exec.FakeResponse{Stdout: `{"storage":"nfs-backup"}`}, // configured
+		exec.FakeResponse{}, // remove
+		exec.FakeResponse{Stdout: `{"storage":"shared-iso"}`}, // configured
+		exec.FakeResponse{},                             // remove
+		exec.FakeResponse{Stdout: aclTestLiveWithExtra}, // get sharenfs images
+		exec.FakeResponse{},                             // set sharenfs images (narrowed)
+		exec.FakeResponse{Stdout: aclTestLiveWithExtra}, // get sharenfs backup
+		exec.FakeResponse{},                             // set sharenfs backup (narrowed)
+	)
+	cmd, _ := buildNfsServerCmdWithPVE(t, cfgPath, fake)
+
+	_, stderr, err := runGuestCmdSplit(cmd, "detach", "pvecpiaz2", "--yes")
+	require.NoError(t, err)
+	require.Len(t, fake.Calls, 10)
+	assert.Equal(t, append(append([]string{}, nfsServerSSHDest...), "zfs", "set", "sharenfs="+aliasTestOwnerOnlyRwSharenfs,
+		"tank/nfs/labs/pvecpi/images"), fake.Calls[7].Args, "with every lab parsed, the extra subnet is narrowed away")
+	assert.Equal(t, append(append([]string{}, nfsServerSSHDest...), "zfs", "set", "sharenfs="+aliasTestOwnerOnlyRwSharenfs,
+		"tank/nfs/labs/pvecpi/backup"), fake.Calls[9].Args)
+	assert.NotContains(t, stderr, "note:")
+}
+
+func TestNfsLabRwSharenfsKeepingLive(t *testing.T) {
+	cidrs := []string{"10.10.1.0/24", "10.10.2.0/24"}
+	for _, tc := range []struct{ live, want string }{
+		{"", "rw=@10.10.1.0/24:@10.10.2.0/24,no_root_squash,no_subtree_check,sec=sys"},
+		{"off", "rw=@10.10.1.0/24:@10.10.2.0/24,no_root_squash,no_subtree_check,sec=sys"},
+		{"-", "rw=@10.10.1.0/24:@10.10.2.0/24,no_root_squash,no_subtree_check,sec=sys"},
+		{aclTestLiveWithExtra, aclTestUnionWithExtra},
+		{"rw=@10.10.9.0/24", "rw=@10.10.1.0/24:@10.10.2.0/24:@10.10.9.0/24,no_root_squash,no_subtree_check,sec=sys"},
+	} {
+		got, err := nfsLabRwSharenfsKeepingLive(tc.live, cidrs)
+		require.NoError(t, err, tc.live)
+		assert.Equal(t, tc.want, got, tc.live)
+	}
+	_, err := nfsLabRwSharenfsKeepingLive("ro=@10.10.9.0/24", cidrs)
+	assert.Error(t, err)
 }
 
 // --- capacity gate ------------------------------------------------------------

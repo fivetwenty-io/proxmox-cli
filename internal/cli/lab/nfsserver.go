@@ -96,6 +96,13 @@ type nfsServerEnsurePlan struct {
 	mgmtCIDR         string   // the ATTACHING lab's own mgmt /24, e.g. "10.254.0.0/24" — used for the firewall/shared-iso steps only
 	rwMemberCIDRs    []string // sorted union of every export member's mgmt /24 (nfsMemberMgmtCIDRs) — the rw sharenfs ACL's actual content
 	quotaGB          int      // EffectiveNFSQuotaGB(owner lab)
+
+	// keepLiveRwEntries is set when some lab file could not be parsed. That
+	// file's lab might be a member of this export, so its subnet might be
+	// in the live rw ACL, and the computed member set cannot see it. The
+	// ensure phase then writes the union of the live rw= entries and
+	// rwMemberCIDRs, never rwMemberCIDRs alone, so no entry is removed.
+	keepLiveRwEntries bool
 }
 
 // buildNfsServerEnsurePlan resolves lab's server-side ensure plan against
@@ -140,14 +147,109 @@ func buildNfsServerEnsurePlan(lab *config.Lab, eo *nfsExportOwner) (nfsServerEns
 // ssh); its row states the ensured OUTCOME instead of a literal command.
 func nfsServerDryRunSteps(plan nfsServerEnsurePlan) [][]string {
 	rw := nfsLabRwSharenfs(plan.rwMemberCIDRs)
+	shareRow := func(dataset string) []string {
+		if plan.keepLiveRwEntries {
+			// The written value depends on the live rw= list, which only an
+			// ssh read can see, so the row states the ensured outcome.
+			return []string{
+				fmt.Sprintf("ensure %s's sharenfs rw= list includes %s, keeping every existing entry",
+					dataset, nfsRwTokens(plan.rwMemberCIDRs)),
+				"would run (if missing)",
+			}
+		}
+		return []string{fmt.Sprintf("zfs set sharenfs=%s %s", rw, dataset), "would run (if different)"}
+	}
 	return [][]string{
 		{fmt.Sprintf("zfs create -p -o recordsize=128K %s", plan.imagesDataset), "would run (if missing)"},
 		{fmt.Sprintf("zfs create -p -o recordsize=1M %s", plan.backupDataset), "would run (if missing)"},
 		{fmt.Sprintf("zfs set quota=%dG %s", plan.quotaGB, plan.labDataset), "would run (if different)"},
-		{fmt.Sprintf("zfs set sharenfs=%s %s", rw, plan.imagesDataset), "would run (if different)"},
-		{fmt.Sprintf("zfs set sharenfs=%s %s", rw, plan.backupDataset), "would run (if different)"},
+		shareRow(plan.imagesDataset),
+		shareRow(plan.backupDataset),
 		{fmt.Sprintf("ensure %s's sharenfs ro= list includes @%s", plan.sharedIsoDataset, plan.mgmtCIDR), "would run (if missing)"},
 	}
+}
+
+// nfsRwTokens renders cidrs as the "@a:@b" token list an rw= clause holds.
+func nfsRwTokens(cidrs []string) string {
+	tokens := make([]string, len(cidrs))
+	for i, c := range cidrs {
+		tokens[i] = "@" + c
+	}
+	return strings.Join(tokens, ":")
+}
+
+// nfsLabRwSharenfsRE matches an images/backup dataset's rw sharenfs value,
+// "rw=<colon-separated list>[,<options>]". Only the list is read, since the
+// options are always rewritten to nfsServerLabRwSharenfsOpts.
+var nfsLabRwSharenfsRE = regexp.MustCompile(`^rw=([^,]*)(,.*)?$`)
+
+// nfsLabRwSharenfsKeepingLive returns the rw sharenfs value holding every
+// entry of live's rw= list plus "@cidr" for each of cidrs, sorted and with
+// duplicates dropped, so writing it never removes an entry. A live value of
+// "", "off", or "-" holds no entries, so the result is cidrs alone. Any other
+// value that is not an rw= list is an error, because pmx cannot tell which
+// subnets it grants and must not guess.
+func nfsLabRwSharenfsKeepingLive(live string, cidrs []string) (string, error) {
+	seen := make(map[string]bool)
+	var tokens []string
+	add := func(token string) {
+		if token != "" && !seen[token] {
+			seen[token] = true
+			tokens = append(tokens, token)
+		}
+	}
+	switch live {
+	case "", "off", "-":
+	default:
+		m := nfsLabRwSharenfsRE.FindStringSubmatch(live)
+		if m == nil {
+			return "", fmt.Errorf("live sharenfs value %q is not a recognized \"rw=@subnet[:@subnet...][,...]\" shape", live)
+		}
+		for t := range strings.SplitSeq(m[1], ":") {
+			add(t)
+		}
+	}
+	for _, c := range cidrs {
+		add("@" + c)
+	}
+	sort.Strings(tokens)
+	return fmt.Sprintf("rw=%s,%s", strings.Join(tokens, ":"), nfsServerLabRwSharenfsOpts), nil
+}
+
+// nfsEnsureLabRwSharenfs ensures dataset's rw sharenfs ACL. With keepLive
+// false it writes exactly cidrs, through nfsZfsEnsureProp. With keepLive
+// true it first reads the live value and writes its union with cidrs
+// (nfsLabRwSharenfsKeepingLive). A live value that cannot be read or
+// understood refuses the rewrite rather than risk dropping an entry. It
+// returns whether a write happened and the value the dataset now holds.
+func nfsEnsureLabRwSharenfs(
+	deps *cli.Deps, host, dataset string, cidrs []string, keepLive bool,
+) (changed bool, value string, err error) {
+	if !keepLive {
+		want := nfsLabRwSharenfs(cidrs)
+		changed, err = nfsZfsEnsureProp(deps, host, dataset, "sharenfs", want)
+		return changed, want, err
+	}
+
+	current, gerr := nfsZfsGetProp(deps, host, dataset, "sharenfs")
+	if gerr != nil {
+		return false, "", fmt.Errorf(
+			"refusing to rewrite the rw ACL, because pmx must keep its live entries while a lab file "+
+				"cannot be parsed and could not read them: %w", gerr)
+	}
+	want, uerr := nfsLabRwSharenfsKeepingLive(current, cidrs)
+	if uerr != nil {
+		return false, "", fmt.Errorf(
+			"refusing to rewrite the rw ACL, because pmx must keep its live entries while a lab file "+
+				"cannot be parsed and cannot read them: %w; fix the lab file, or set the ACL by hand", uerr)
+	}
+	if current == want {
+		return false, want, nil
+	}
+	if serr := nfsZfsSetProp(deps, host, dataset, "sharenfs", want); serr != nil {
+		return false, "", serr
+	}
+	return true, want, nil
 }
 
 // --- generic ssh-borne zfs primitives --------------------------------------
@@ -322,7 +424,8 @@ func nfsSharedIsoAppendSubnet(current, mgmtCIDR string) (string, error) {
 // 128K/1M respectively — scripts/60-nfs-service's own per-export
 // recordsize), ensure the lab's quota-parent dataset carries the resolved
 // `quota` (never `refquota` — see plan.quotaGB's doc comment), ensure both
-// images/backup carry the lab-scoped rw sharenfs value, then ensure the
+// images/backup carry the lab-scoped rw sharenfs value (merged with the live
+// entries when plan.keepLiveRwEntries is set), then ensure the
 // cluster-wide shared/iso export's ro= subnet list includes this lab's mgmt
 // /24 (never removing or reordering any OTHER lab's entry). Returns one
 // STEP/STATUS row per sub-step, in this same order, for the caller to render
@@ -352,19 +455,13 @@ func nfsServerEnsure(deps *cli.Deps, host string, plan nfsServerEnsurePlan) ([][
 	}
 	rows = append(rows, []string{plan.labDataset + " quota", nfsServerPropStatus(quotaChanged, quotaValue)})
 
-	rw := nfsLabRwSharenfs(plan.rwMemberCIDRs)
-
-	imagesShareChanged, err := nfsZfsEnsureProp(deps, host, plan.imagesDataset, "sharenfs", rw)
-	if err != nil {
-		return nil, fmt.Errorf("ensure sharenfs on %q: %w", plan.imagesDataset, err)
+	for _, dataset := range []string{plan.imagesDataset, plan.backupDataset} {
+		changed, rw, serr := nfsEnsureLabRwSharenfs(deps, host, dataset, plan.rwMemberCIDRs, plan.keepLiveRwEntries)
+		if serr != nil {
+			return nil, fmt.Errorf("ensure sharenfs on %q: %w", dataset, serr)
+		}
+		rows = append(rows, []string{dataset + " sharenfs", nfsServerPropStatus(changed, rw)})
 	}
-	rows = append(rows, []string{plan.imagesDataset + " sharenfs", nfsServerPropStatus(imagesShareChanged, rw)})
-
-	backupShareChanged, err := nfsZfsEnsureProp(deps, host, plan.backupDataset, "sharenfs", rw)
-	if err != nil {
-		return nil, fmt.Errorf("ensure sharenfs on %q: %w", plan.backupDataset, err)
-	}
-	rows = append(rows, []string{plan.backupDataset + " sharenfs", nfsServerPropStatus(backupShareChanged, rw)})
 
 	isoRow, err := nfsServerEnsureSharedIso(deps, host, plan)
 	if err != nil {
