@@ -202,10 +202,10 @@ func TestConfigAdd_AnotherLabMisconfigured_WritesWithoutForce(t *testing.T) {
 
 func TestConfigAdd_MisconfiguredNameExists_RefusesWithoutForce(t *testing.T) {
 	cfgPath, labsDir := writeConfigWithLabFiles(t, &config.Config{},
-		map[string]string{"gamma.yaml": "name: epsilon\n" + brokenLabFileBody})
+		map[string]string{"gamma.yaml": brokenLabFileBody})
 
-	// The YAML probe cannot read the broken file's name key, so it is filed
-	// under its filename stem, gamma.
+	// The broken file names no lab, so it is filed under its filename stem,
+	// gamma.
 	_, err := runConfigCmd(t, cfgPath, "add", "gamma", "--vxlan-tag", "5004", "--cidr", "10.111.0.0/16")
 	require.Error(t, err)
 	assert.ErrorContains(t, err, `a lab named "gamma" is already defined, though misconfigured`)

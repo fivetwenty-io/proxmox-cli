@@ -1,11 +1,14 @@
 package config
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -17,13 +20,16 @@ import (
 // any other lab from resolving.
 type LabConfigError struct {
 	// Name is the lab's resolved name. A lab file that could not be parsed
-	// is named from its top-level name key when a generic YAML read can find
-	// one, and from its filename stem otherwise.
+	// is named from its top-level name key when a generic YAML read, or a
+	// text match on its name line, can find one, and from its filename stem
+	// otherwise. When that stem is also the name of a lab that parsed, the
+	// file is filed under the stem plus " (unparsed file)".
 	Name string
 
 	// Sources lists every place the lab is defined, in resolution order:
 	// "config.yml (inline)" or a lab file's path. A duplicate name lists
-	// each of its definitions.
+	// each of its definitions, and names an inline definition by its key,
+	// as `config.yml (inline, key "a")`.
 	Sources []string
 
 	// Issues holds one entry per problem found, without the lab-name prefix
@@ -52,8 +58,24 @@ func (e *LabConfigError) Error() string {
 type UnparsedLabFile struct {
 	// Name is the name its LabConfigError is filed under.
 	Name string
-	// Path is the file's path.
+	// Path is the file's path, or "config.yml (inline)" for an inline entry.
 	Path string
+	// Inline is true for an entry defined under labs: in config.yml rather
+	// than for a lab file.
+	Inline bool
+	// Key is the entry's key under labs: in config.yml. It is set only when
+	// Inline is true.
+	Key string
+}
+
+// Describe names the entry the way an operator finds it: "lab file <path>"
+// for a lab file, or `inline lab entry "<key>" in config.yml` for one
+// defined under labs: in config.yml.
+func (u UnparsedLabFile) Describe() string {
+	if u.Inline {
+		return fmt.Sprintf("inline lab entry %q in config.yml", u.Key)
+	}
+	return "lab file " + u.Path
 }
 
 // LabSet is the per-lab result of resolving every configured lab. One
@@ -78,8 +100,12 @@ type LabSet struct {
 	// the lab parsed.
 	Errors map[string]*LabConfigError
 
-	// Unparsed lists every lab file whose content is unknown, sorted by
-	// path.
+	// Unparsed lists every lab file and inline entry whose content is
+	// unknown, sorted by path and then name. That covers an entry that could
+	// not be read, is not valid YAML, does not match the lab schema, or is
+	// empty. A lab file with no readable name is filed under its filename
+	// stem, or under the stem plus " (unparsed file)" when a lab that parsed
+	// already has that name.
 	Unparsed []UnparsedLabFile
 
 	// Provenance maps every lab name, valid or in error, to the first source
@@ -130,12 +156,53 @@ func (s *LabSet) Err() error {
 // one lab file. lab is nil when the definition could not be decoded, and
 // issue then says why.
 type labEntry struct {
-	name     string
-	source   string
-	lab      *Lab
-	issue    string
-	unparsed bool
+	name   string
+	source string
+	// inlineKey is the entry's key under labs: in config.yml. It is empty for
+	// a lab file.
+	inlineKey string
+	lab       *Lab
+	issue     string
+	unparsed  bool
+	// stemOnly is true for an unparsed lab file named from its filename stem
+	// because nothing in it could be read as a name. Its real name is
+	// unknown, so it must never count as a duplicate of a lab that parsed.
+	stemOnly bool
 }
+
+// inline reports whether e was defined under labs: in config.yml.
+func (e labEntry) inline() bool {
+	return e.inlineKey != ""
+}
+
+// label names e's source for a duplicate-name error: a lab file's path, or
+// the inline key, since every inline entry shares one provenance string.
+func (e labEntry) label() string {
+	if e.inline() {
+		return fmt.Sprintf("config.yml (inline, key %q)", e.inlineKey)
+	}
+	return e.source
+}
+
+// unparsedKeySuffix is appended to the stem of an unparsed lab file whose
+// real name is unknown, when that stem is also the name of a lab that parsed.
+const unparsedKeySuffix = " (unparsed file)"
+
+// scalarName renders a generic YAML scalar the way the lab name would read
+// when written out, or reports false when v is not a non-empty scalar.
+func scalarName(v any) (string, bool) {
+	switch v.(type) {
+	case string, bool, int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, float32, float64:
+		name := fmt.Sprint(v)
+		return name, name != ""
+	default:
+		return "", false
+	}
+}
+
+// topLevelNameLine finds a top-level "name:" line in YAML text that did not
+// parse, so the file can still be filed under the name its author gave it.
+var topLevelNameLine = regexp.MustCompile(`(?m)^name:[ \t]*["']?([^"'#\s]+)`)
 
 // collectLabEntries gathers every lab definition from cfg's inline Labs map
 // (in key order) and from every file its Include globs and LabsDir match (in
@@ -153,9 +220,11 @@ func collectLabEntries(cfg *Config, configPath string) ([]labEntry, error) {
 		lab := cfg.Labs[key]
 		if lab == nil {
 			entries = append(entries, labEntry{
-				name:   key,
-				source: inlineLabProvenance,
-				issue:  "the inline labs entry is empty (null); give it a lab definition or remove it",
+				name:      key,
+				source:    inlineLabProvenance,
+				inlineKey: key,
+				issue:     "the inline labs entry is empty (null); give it a lab definition or remove it",
+				unparsed:  true,
 			})
 			continue
 		}
@@ -168,10 +237,15 @@ func collectLabEntries(cfg *Config, configPath string) ([]labEntry, error) {
 		// An entry that failed to decode defines nothing pmx can read, so its
 		// content counts as unknown, like a lab file that does not parse.
 		if lab.decodeErr != nil {
+			// Render the error with its line and column but no source lines:
+			// the lines around an inline entry are config.yml's own, which can
+			// hold default_user_password or a context's secret.
 			entries = append(entries, labEntry{
-				name:     name,
-				source:   inlineLabProvenance,
-				issue:    fmt.Sprintf("the inline labs entry %q does not match the lab schema: %v", key, lab.decodeErr),
+				name:      name,
+				source:    inlineLabProvenance,
+				inlineKey: key,
+				issue: fmt.Sprintf("the inline labs entry %q does not match the lab schema: %s",
+					key, yaml.FormatError(lab.decodeErr, false, false)),
 				unparsed: true,
 			})
 			continue
@@ -181,7 +255,7 @@ func collectLabEntries(cfg *Config, configPath string) ([]labEntry, error) {
 		// never observe a Name we defaulted on their behalf.
 		labCopy := *lab
 		labCopy.Name = name
-		entries = append(entries, labEntry{name: name, source: inlineLabProvenance, lab: &labCopy})
+		entries = append(entries, labEntry{name: name, source: inlineLabProvenance, inlineKey: key, lab: &labCopy})
 	}
 
 	globs := make([]string, 0, len(cfg.Include)+1)
@@ -222,7 +296,28 @@ func collectLabEntries(cfg *Config, configPath string) ([]labEntry, error) {
 		}
 	}
 
+	separateUnparsedStems(entries)
+
 	return entries, nil
+}
+
+// separateUnparsedStems renames every unparsed lab file that is named only
+// from its filename stem when another definition holds that name. Such a
+// file's real name is unknown, so it is not a duplicate of the lab that
+// holds the name; it moves to a key no lab name can take, and it stays
+// unparsed so every cross-lab check still treats its content as unknown.
+func separateUnparsedStems(entries []labEntry) {
+	taken := make(map[string]bool, len(entries))
+	for _, e := range entries {
+		if !e.stemOnly {
+			taken[e.name] = true
+		}
+	}
+	for i := range entries {
+		if entries[i].stemOnly && taken[entries[i].name] {
+			entries[i].name += unparsedKeySuffix
+		}
+	}
 }
 
 // readLabFile reads and parses path as a bare single-lab YAML document: the
@@ -242,14 +337,17 @@ func collectLabEntries(cfg *Config, configPath string) ([]labEntry, error) {
 //     which would otherwise unmarshal into an empty Lab with every field at
 //     its zero value.
 //
-// The entry is named from the file's top-level name key when a generic YAML
-// read finds a string there, and from the filename stem otherwise, so a file
-// that fails the strict decode is still filed under the name the operator
-// gave it.
+// The entry is named from the lab's decoded name when the file decodes, and
+// from the file's top-level name key otherwise, so a file that fails the
+// strict decode is still filed under the name the operator gave it. A name
+// written as a bare YAML number or bool counts as a name. When the YAML does
+// not parse at all, a top-level "name:" line is read as text. A file that
+// yields no name is filed under its filename stem and marked stemOnly.
 func readLabFile(path string) labEntry {
 	entry := labEntry{
-		name:   strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)),
-		source: path,
+		name:     strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)),
+		source:   path,
+		stemOnly: true,
 	}
 
 	data, err := os.ReadFile(path) //nolint:gosec // G304: path comes from a caller-configured include glob, not untrusted input
@@ -261,25 +359,35 @@ func readLabFile(path string) labEntry {
 
 	var probe map[string]any
 	if err := yaml.Unmarshal(data, &probe); err != nil {
+		if m := topLevelNameLine.FindSubmatch(data); m != nil {
+			entry.name = string(m[1])
+			entry.stemOnly = false
+		}
 		entry.issue = fmt.Sprintf("lab file %s is not valid YAML: %v", path, err)
 		entry.unparsed = true
 		return entry
 	}
-	if name, ok := probe["name"].(string); ok && name != "" {
-		entry.name = name
-	}
 	if len(probe) == 0 {
 		entry.issue = fmt.Sprintf("lab file %s is empty; it needs a lab definition with at least one field", path)
+		entry.unparsed = true
 		return entry
 	}
 
 	var lab Lab
 	if err := yaml.UnmarshalWithOptions(data, &lab, yaml.Strict()); err != nil {
+		if name, ok := scalarName(probe["name"]); ok {
+			entry.name = name
+			entry.stemOnly = false
+		}
 		entry.issue = fmt.Sprintf("lab file %s does not match the lab schema: %v", path, err)
 		entry.unparsed = true
 		return entry
 	}
 
+	if lab.Name != "" {
+		entry.name = lab.Name
+	}
+	entry.stemOnly = false
 	lab.Name = entry.name
 	entry.lab = &lab
 	return entry
@@ -354,6 +462,7 @@ func ResolveLabSet(cfg *Config, configPath string) (*LabSet, error) {
 
 	parsed := make(map[string]*Lab)
 	sources := make(map[string][]string)
+	labels := make(map[string][]string)
 	issues := make(map[string][]string)
 	var order []string
 
@@ -363,12 +472,18 @@ func ResolveLabSet(cfg *Config, configPath string) (*LabSet, error) {
 			set.Provenance[e.name] = e.source
 		}
 		sources[e.name] = append(sources[e.name], e.source)
+		labels[e.name] = append(labels[e.name], e.label())
 
 		if e.issue != "" {
 			issues[e.name] = append(issues[e.name], e.issue)
 		}
 		if e.unparsed {
-			set.Unparsed = append(set.Unparsed, UnparsedLabFile{Name: e.name, Path: e.source})
+			set.Unparsed = append(set.Unparsed, UnparsedLabFile{
+				Name:   e.name,
+				Path:   e.source,
+				Inline: e.inline(),
+				Key:    e.inlineKey,
+			})
 		}
 		if e.lab == nil {
 			continue
@@ -379,7 +494,17 @@ func ResolveLabSet(cfg *Config, configPath string) (*LabSet, error) {
 		}
 		parsed[e.name] = e.lab
 	}
-	sort.Slice(set.Unparsed, func(i, j int) bool { return set.Unparsed[i].Path < set.Unparsed[j].Path })
+	slices.SortStableFunc(set.Unparsed, func(a, b UnparsedLabFile) int {
+		return cmp.Or(cmp.Compare(a.Path, b.Path), cmp.Compare(a.Name, b.Name))
+	})
+
+	// A name defined more than once lists each definition by its path, or by
+	// its inline key, since every inline entry has the same provenance.
+	for name, srcs := range labels {
+		if len(srcs) > 1 {
+			sources[name] = srcs
+		}
+	}
 
 	for _, name := range order {
 		if srcs := sources[name]; len(srcs) > 1 {
@@ -412,8 +537,14 @@ func ResolveLabSet(cfg *Config, configPath string) (*LabSet, error) {
 	for _, name := range order {
 		lab, isParsed := parsed[name]
 		if len(issues[name]) == 0 {
-			set.Valid[name] = lab
-			continue
+			if isParsed {
+				set.Valid[name] = lab
+				continue
+			}
+			// Every definition that fails to decode carries its own issue, so
+			// a name with neither a lab nor an issue should not exist. Report
+			// it rather than let a nil lab into Valid.
+			issues[name] = []string{"the lab definition could not be read"}
 		}
 		set.Errors[name] = &LabConfigError{Name: name, Sources: sources[name], Issues: issues[name]}
 		if isParsed {

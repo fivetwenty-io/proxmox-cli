@@ -55,7 +55,7 @@ func TestLoad_InlineLabTypeError_LoadsAndBecomesThatLabsError(t *testing.T) {
 	assert.Contains(t, labErr.Error(), "[13:14]", "the error carries the line and column in config.yml")
 	assert.Contains(t, labErr.Error(), "cannot unmarshal string")
 	assert.NotContains(t, set.Invalid, "bad")
-	assert.Equal(t, []config.UnparsedLabFile{{Name: "bad", Path: "config.yml (inline)"}}, set.Unparsed)
+	assert.Equal(t, []config.UnparsedLabFile{{Name: "bad", Path: "config.yml (inline)", Inline: true, Key: "bad"}}, set.Unparsed)
 }
 
 func TestLoad_InlineLab_StaysPermissiveAboutUnknownKeys(t *testing.T) {

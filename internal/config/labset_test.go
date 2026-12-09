@@ -34,7 +34,7 @@ func goodInline() map[string]*config.Lab {
 	return map[string]*config.Lab{"good": {Mode: "nested"}}
 }
 
-func TestResolveLabSet_ParseErrorFile_NamedFromStem_OtherLabStillResolves(t *testing.T) {
+func TestResolveLabSet_ParseErrorFile_NamedFromNameLine_OtherLabStillResolves(t *testing.T) {
 	dir := t.TempDir()
 	configPath := writeConfigFile(t, dir, "config.yml", 0o600)
 	badFile := writeLabFileRaw(t, dir, "broken.yaml", "name: broken-by-key\nmode: [nested\n")
@@ -44,15 +44,15 @@ func TestResolveLabSet_ParseErrorFile_NamedFromStem_OtherLabStillResolves(t *tes
 	requireGoodLabResolves(t, set)
 
 	// The generic probe cannot read a file with a YAML syntax error, so the
-	// lab is named from the filename stem.
-	labErr, ok := set.Errors["broken"]
+	// lab is named from its top-level name line, read as text.
+	labErr, ok := set.Errors["broken-by-key"]
 	require.True(t, ok, "errors: %v", set.Errors)
 	require.Equal(t, []string{badFile}, labErr.Sources)
-	require.Contains(t, labErr.Error(), `lab "broken"`)
+	require.Contains(t, labErr.Error(), `lab "broken-by-key"`)
 	require.Contains(t, labErr.Error(), badFile)
 	require.Contains(t, labErr.Error(), "not valid YAML")
-	require.NotContains(t, set.Invalid, "broken")
-	require.Equal(t, []config.UnparsedLabFile{{Name: "broken", Path: badFile}}, set.Unparsed)
+	require.NotContains(t, set.Invalid, "broken-by-key")
+	require.Equal(t, []config.UnparsedLabFile{{Name: "broken-by-key", Path: badFile}}, set.Unparsed)
 }
 
 func TestResolveLabSet_StrictUnknownKey_NamedFromNameKey_OtherLabStillResolves(t *testing.T) {
@@ -84,9 +84,9 @@ func TestResolveLabSet_EmptyFile_OtherLabStillResolves(t *testing.T) {
 	require.True(t, ok)
 	require.Contains(t, labErr.Error(), emptyFile)
 	require.Contains(t, labErr.Error(), "is empty")
-	// An empty file defines nothing, so it cannot depend on another lab's
-	// export, and it is not reported as a file of unknown content.
-	require.Empty(t, set.Unparsed)
+	// An empty file may be mid-edit, so pmx cannot know what it will use,
+	// and it is reported as a file of unknown content.
+	require.Equal(t, []config.UnparsedLabFile{{Name: "hollow", Path: emptyFile}}, set.Unparsed)
 }
 
 func TestResolveLabSet_NilInlineLab_OtherLabStillResolves(t *testing.T) {
@@ -118,9 +118,9 @@ func TestResolveLabSet_DuplicateName_MarksNameInError_OtherLabStillResolves(t *t
 
 	labErr, ok := set.Errors["zeta"]
 	require.True(t, ok)
-	require.Equal(t, []string{"config.yml (inline)", dupFile}, labErr.Sources)
+	require.Equal(t, []string{`config.yml (inline, key "zeta")`, dupFile}, labErr.Sources)
 	require.Contains(t, labErr.Error(), `duplicate lab "zeta"`)
-	require.Contains(t, labErr.Error(), "config.yml (inline)")
+	require.Contains(t, labErr.Error(), `config.yml (inline, key "zeta")`)
 	require.Contains(t, labErr.Error(), dupFile)
 
 	// Both definitions parsed: the first stays visible as an invalid lab and

@@ -31,7 +31,7 @@ func (s *inlineLabSlot) UnmarshalYAML(unmarshal func(any) error) error {
 		if rerr := unmarshal(&raw); rerr == nil {
 			placeholder.decodeRaw = raw
 			if m, ok := raw.(map[string]any); ok {
-				if name, ok := m["name"].(string); ok {
+				if name, ok := scalarName(m["name"]); ok {
 					placeholder.Name = name
 				}
 			}

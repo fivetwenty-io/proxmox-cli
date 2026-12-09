@@ -108,7 +108,7 @@ func TestResolveLabs_DuplicateName_InlineVsInclude_Errors(t *testing.T) {
 	_, err := config.ResolveLabs(cfg, configPath)
 	require.Error(t, err)
 	require.ErrorContains(t, err, `duplicate lab "zeta"`)
-	require.ErrorContains(t, err, "config.yml (inline)")
+	require.ErrorContains(t, err, `config.yml (inline, key "zeta")`)
 	require.ErrorContains(t, err, labFile)
 }
 
