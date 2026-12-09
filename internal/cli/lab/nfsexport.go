@@ -210,17 +210,28 @@ func nfsDetachUnparsedOwnerError(name, owner string, unparsed []config.UnparsedL
 		"lab %q: cannot detach: it owns the NFS export %s/labs/%s, and pmx cannot tell whether "+
 			"another lab still uses that export because these lab files could not be parsed: %s; fix or "+
 			"remove each file (`pmx lab config show <name>` prints its error), then detach again",
-		name, nfsServerRootDataset, owner, nfsUnparsedFileList(unparsed))
+		name, nfsServerRootDataset, owner, unparsedEntryList(unparsed))
 }
 
-// nfsUnparsedFileList renders each unparsable lab file as "<path> (lab
-// "<name>")", comma-separated.
-func nfsUnparsedFileList(unparsed []config.UnparsedLabFile) string {
-	files := make([]string, len(unparsed))
+// unparsedEntryList renders each unparsable lab entry, comma-separated, the
+// way unparsedEntry describes it.
+func unparsedEntryList(unparsed []config.UnparsedLabFile) string {
+	entries := make([]string, len(unparsed))
 	for i, u := range unparsed {
-		files[i] = fmt.Sprintf("%s (lab %q)", u.Path, u.Name)
+		entries[i] = unparsedEntry(u)
 	}
-	return strings.Join(files, ", ")
+	return strings.Join(entries, ", ")
+}
+
+// unparsedEntry describes one unparsable lab entry where the operator finds
+// it (config.UnparsedLabFile.Describe), followed by the name `pmx lab config
+// show` takes for it. An inline entry is filed under its key, so the name is
+// left off when it repeats the key.
+func unparsedEntry(u config.UnparsedLabFile) string {
+	if u.Inline && u.Name == u.Key {
+		return u.Describe()
+	}
+	return fmt.Sprintf("%s (lab %q)", u.Describe(), u.Name)
 }
 
 // nfsACLKeptOnAttach and nfsACLKeptOnDetach are the lead clauses of the
@@ -244,7 +255,7 @@ func noteNfsACLKept(w io.Writer, owner, lead string, unparsed []config.UnparsedL
 	reasons := make([]string, 0, len(skipped)+1)
 	if len(unparsed) > 0 {
 		reasons = append(reasons, "these lab files could not be parsed and might belong to a lab that uses "+
-			"this export: "+nfsUnparsedFileList(unparsed))
+			"this export: "+unparsedEntryList(unparsed))
 	}
 	reasons = append(reasons, skipped...)
 	datasets := nfsServerDetachExportDataset(owner, "images") + " and " + nfsServerDetachExportDataset(owner, "backup")

@@ -261,6 +261,14 @@ func runScale(
 		if targetNode == "" {
 			return fmt.Errorf("no node specified: use --node, set PMX_NODE, or configure a default node")
 		}
+		// The VM shell steps reuse the create plan, which reconciles the
+		// lab's vnets and their subnets, so a live vnet that might belong to
+		// a lab entry pmx cannot parse refuses the run here, before anything
+		// changes, rather than partway through (scaleDatasetCheck skips the
+		// plan build's copy of this check).
+		if verr := unparsedVnetOwnershipPreflight(ctx, deps.API, set, eff, vnetChangeScale); verr != nil {
+			return verr
+		}
 		if perr := scaleDatasetPreflight(ctx, deps, targetNode); perr != nil {
 			return perr
 		}

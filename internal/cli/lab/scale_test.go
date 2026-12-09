@@ -721,8 +721,19 @@ func scaleDatasetRefusalFixture(
 	t *testing.T, lab *config.Lab, currentStatus string, members []map[string]any,
 ) (*cobra.Command, *exec.FakeRunner) {
 	t.Helper()
+	cmd, fake, _ := scaleDatasetRefusalFixtureWithFiles(t, lab, currentStatus, members, nil)
+	return cmd, fake
+}
 
-	path := writeConfig(t, &config.Config{Labs: map[string]*config.Lab{"wayne": lab}})
+// scaleDatasetRefusalFixtureWithFiles is scaleDatasetRefusalFixture with lab
+// files written beside config.yml. It also returns the fake PVE, so a test
+// can replace the live SDN state the fixture answers with.
+func scaleDatasetRefusalFixtureWithFiles(
+	t *testing.T, lab *config.Lab, currentStatus string, members []map[string]any, files map[string]string,
+) (*cobra.Command, *exec.FakeRunner, *testhelper.FakePVE) {
+	t.Helper()
+
+	path, _ := writeConfigWithLabFiles(t, &config.Config{Labs: map[string]*config.Lab{"wayne": lab}}, files)
 	f := testhelper.NewFakePVE(t)
 
 	resources := []map[string]any{
@@ -756,7 +767,7 @@ func scaleDatasetRefusalFixture(
 		return "pve7\nsha256 Fingerprint=" + strings.ToLower(preflightFingerprint("pve7")) + "\n", nil
 	}
 	cli.GetDeps(cmd).Runner = runner
-	return cmd, fake
+	return cmd, fake, f
 }
 
 // TestScale_DatasetIdentityRefusesBeforeAnyChange_Grow covers a grow whose

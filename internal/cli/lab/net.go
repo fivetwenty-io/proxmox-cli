@@ -134,6 +134,9 @@ func newNetApplyCmd() *cobra.Command {
 			"deleted.\n\n" +
 			"--dry-run stops after that preview, without ensuring any resource or calling " +
 			"apply.\n\n" +
+			"While any lab entry cannot be parsed, apply refuses before changing anything when one " +
+			"of the lab's vnets already exists and does not match the lab's zone, tag, alias, and " +
+			"subnet, because that vnet might belong to the unreadable lab.\n\n" +
 			"Without --dry-run, an empty pending changeset is reported and skipped; a " +
 			"non-empty one is applied and awaited.",
 		Example: `  pmx lab net apply wayne
@@ -152,9 +155,11 @@ func newNetApplyCmd() *cobra.Command {
 				return fmt.Errorf("no node specified: use --node, set PMX_NODE, or configure a default node")
 			}
 
-			// A lab file that could not be parsed has vnet IDs nobody can
-			// read, so the apply continues with a note, printed after the
-			// output, saying the collision check could not consider it.
+			// A lab entry that could not be parsed has vnet IDs nobody can
+			// read. The apply notes it after the output, saying the
+			// collision check could not consider it, and before any change
+			// it refuses to touch a live vnet that might be that lab's
+			// (unparsedVnetOwnershipPreflight).
 			set, err := resolveLabSet(cmd)
 			if err != nil {
 				return err
@@ -180,6 +185,9 @@ func newNetApplyCmd() *cobra.Command {
 			ctx := cmd.Context()
 
 			if !dryRun {
+				if err := unparsedVnetOwnershipPreflight(ctx, deps.API, set, lab, vnetChangeNetApply); err != nil {
+					return err
+				}
 				zoneType, err := ensureLabSdnZone(ctx, deps.API, lab.Name, lab.Network, deps.Node, int64(lab.Network.MTU))
 				if err != nil {
 					return err

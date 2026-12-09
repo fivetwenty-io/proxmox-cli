@@ -812,84 +812,6 @@ func createCapacityGate(
 	return "capacity gate WARNING: " + strings.Join(notes, "; ") + ".", nil
 }
 
-// createUnparsedVnetRefusal refuses a fresh create (the lab's resource pool
-// does not exist yet) when one of the lab's vnets already exists live while
-// some lab file could not be parsed. The vnet collision check cannot see a
-// broken file's vnets, so the live vnet may belong to that lab, and the
-// create would adopt it. A live vnet is not counted when it plausibly came
-// from this lab's own earlier run, which happens when a first run failed
-// after the vnet step and before the pool step. That means its zone equals
-// zoneName, its tag equals the tag this lab configures for it when the zone
-// takes tags (tagAllowed), its alias equals the alias this lab configures
-// for it, if any, and its subnets are either empty (the subnet step follows
-// the vnet step, so a partial run can leave none) or include one whose CIDR
-// equals the CIDR this lab configures for the vnet. The subnet check applies
-// in every zone type: a simple zone takes no tags, and every lab shares the
-// default one, so without it any vnet with the same ID would pass. A failure
-// to list a vnet's subnets is returned, not guessed around. Re-running create on a lab whose pool exists never reaches
-// this, so finishing an existing lab is unaffected.
-func createUnparsedVnetRefusal(
-	ctx context.Context, ac *apiclient.APIClient, deps *cli.Deps, eff *config.Lab, zoneName string, tagAllowed bool, live cluster.ListSdnVnetsResponse,
-) error {
-	set, err := config.ResolveLabSet(deps.Cfg, deps.ConfigPath)
-	if err != nil {
-		return fmt.Errorf("resolve labs: %w", err)
-	}
-	if len(set.Unparsed) == 0 {
-		return nil
-	}
-	type wanted struct {
-		id, alias, cidr string
-		tag             int
-	}
-	vnets := make([]wanted, 0, len(eff.Network.Vnets)+1)
-	vnets = append(vnets, wanted{eff.Network.VnetID, eff.Network.VnetAlias, eff.Network.CIDR, eff.Network.VxlanTag})
-	for _, v := range eff.Network.Vnets {
-		vnets = append(vnets, wanted{v.ID, v.Alias, v.CIDR, v.Tag})
-	}
-	var existing []string
-	for _, w := range vnets {
-		if w.id == "" {
-			continue
-		}
-		state, found, ferr := findSdnVnet(live, w.id)
-		if ferr != nil {
-			return fmt.Errorf("decode SDN vnet list: %w", ferr)
-		}
-		if !found {
-			continue
-		}
-		ownRun := state.Zone == zoneName &&
-			(!tagAllowed || w.tag == 0 || int(state.Tag) == w.tag) &&
-			(w.alias == "" || state.Alias == w.alias)
-		if ownRun {
-			subnets, serr := createListVnetSubnets(ctx, ac, w.id, true)
-			if serr != nil {
-				return fmt.Errorf("check subnets of existing vnet %q: %w", w.id, serr)
-			}
-			if len(subnets) > 0 {
-				_, hasCIDR, derr := findSdnSubnet(subnets, w.cidr)
-				if derr != nil {
-					return fmt.Errorf("decode SDN subnet list of vnet %q: %w", w.id, derr)
-				}
-				ownRun = hasCIDR
-			}
-		}
-		if !ownRun {
-			existing = append(existing, w.id)
-		}
-	}
-	if len(existing) == 0 {
-		return nil
-	}
-	return fmt.Errorf(
-		"lab %q: refusing to create the lab, because vnet %s already exists and these lab files could not "+
-			"be parsed, so pmx cannot tell whether one of them owns it: %s; fix or remove each file "+
-			"(`pmx lab config show <name>` prints its error), or give this lab a vnet ID no other lab uses, "+
-			"then create again",
-		eff.Name, strings.Join(existing, ", "), nfsUnparsedFileList(set.Unparsed))
-}
-
 // resourceNotFoundPattern matches PVE's "<kind> '<id>' does not exist" error
 // text for one specific resource ID. Several PVE lookups (pool GET/DELETE in
 // PVE::API2::Pool, storage DELETE via PVE::Storage::storage_config) signal a
@@ -1333,9 +1255,9 @@ func labVnetIDRefusal(name, vnetID string) error {
 type createDatasetCheck struct {
 	verb     string
 	verified bool
-	// skipVnetRefusal skips createUnparsedVnetRefusal. lab scale sets it,
-	// because the lab it grows already exists and scale must never be
-	// refused partway through.
+	// skipVnetRefusal skips unparsedVnetOwnershipRefusal in the plan build.
+	// lab scale sets it, because it runs the same check in its preflight,
+	// before its first change, and must never be refused partway through.
 	skipVnetRefusal bool
 }
 
@@ -1747,8 +1669,17 @@ func buildCreatePlan(
 	if err != nil {
 		return nil, fmt.Errorf("decode pool list: %w", err)
 	}
-	if !poolExists && !check.skipVnetRefusal {
-		if rerr := createUnparsedVnetRefusal(ctx, ac, deps, eff, zoneName, tagAllowed, *vnets); rerr != nil {
+	// The vnet steps above update an existing extra vnet and add subnets to
+	// any existing vnet, so the ownership check runs whether or not the pool
+	// exists: a rerun on an existing lab reaches those steps too. The plan
+	// build has changed nothing yet, so a refusal here leaves nothing behind.
+	if !check.skipVnetRefusal {
+		set, serr := config.ResolveLabSet(deps.Cfg, deps.ConfigPath)
+		if serr != nil {
+			return nil, fmt.Errorf("resolve labs: %w", serr)
+		}
+		if rerr := unparsedVnetOwnershipRefusal(
+			ctx, ac, set, eff, zoneName, tagAllowed, *vnets, vnetChangeCreate); rerr != nil {
 			return nil, rerr
 		}
 	}

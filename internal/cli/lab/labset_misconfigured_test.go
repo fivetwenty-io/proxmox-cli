@@ -219,16 +219,6 @@ func TestCreate_UnparsableLabFile_ExistingVnet_FreshLab_Refuses(t *testing.T) {
 	assert.ErrorContains(t, err, filepath.Join(labsDir, "gamma.yaml"))
 }
 
-func TestCreate_UnparsableLabFile_ExistingVnet_ExistingLab_Proceeds(t *testing.T) {
-	cfgPath, _ := writeConfigWithLabFiles(t,
-		&config.Config{Labs: map[string]*config.Lab{"wayne": createTestLab("wayne")}},
-		map[string]string{"gamma.yaml": brokenLabFileBody})
-	cmd := buildCreateCmd(t, cfgPath, createExistingVnetFixture(t, true), "node1")
-
-	out, err := runCreateCmd(t, cmd, "wayne", "--node", "node1", "--dry-run")
-	require.NoError(t, err, "re-running create on a lab whose pool exists is unaffected: %s", out)
-}
-
 // partialRunZones is a live vxlan zone, so vnet tags apply.
 func partialRunZones() []any {
 	return []any{map[string]any{"zone": "labs", "type": "vxlan"}}
