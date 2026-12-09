@@ -78,17 +78,38 @@ type nfsServerEnsurePlan struct {
 	rwMemberCIDRs    []string // sorted union of every export member's mgmt /24 (nfsExportOwner.memberCIDRs) — the rw sharenfs ACL's actual content
 	quotaGB          int      // EffectiveNFSQuotaGB(owner lab)
 
-	// keepLiveRwEntries is set when some lab file could not be parsed. That
-	// file's lab might be a member of this export, so its subnet might be
-	// in the live rw ACL, and the computed member set cannot see it. The
-	// ensure phase then writes the union of the live rw= entries and
-	// rwMemberCIDRs, never rwMemberCIDRs alone, so no entry is removed.
-	keepLiveRwEntries bool
+	// keepLiveRwBecause holds each reason the live rw ACL entries must be
+	// kept: some lab entry could not be parsed, or a misconfigured member's
+	// subnet could not be resolved. Either lab might be a member of this
+	// export, so its subnet might be in the live rw ACL, and the computed
+	// member set cannot see it. While it is non-empty, the ensure phase
+	// writes the union of the live rw= entries and rwMemberCIDRs, never
+	// rwMemberCIDRs alone, so no entry is removed, and a refusal names
+	// these reasons.
+	keepLiveRwBecause []string
 
 	// skippedMembers describes each misconfigured member left out of
 	// rwMemberCIDRs because its subnet could not be resolved
 	// (nfsExportOwner.memberCIDRs).
 	skippedMembers []string
+}
+
+// Reasons nfsServerEnsurePlan.keepLiveRwBecause can hold.
+const (
+	nfsKeepLiveUnparsed   = "a lab entry cannot be parsed"
+	nfsKeepLiveUnresolved = "a misconfigured member's subnet cannot be resolved"
+)
+
+// keepsLiveRwEntries reports whether the rw ACL rewrite must keep the live
+// entries.
+func (p nfsServerEnsurePlan) keepsLiveRwEntries() bool {
+	return len(p.keepLiveRwBecause) > 0
+}
+
+// keepLiveRwReason joins every reason the live rw ACL entries are kept, or
+// returns "" when they are not.
+func (p nfsServerEnsurePlan) keepLiveRwReason() string {
+	return strings.Join(p.keepLiveRwBecause, " and ")
 }
 
 // buildNfsServerEnsurePlan resolves lab's server-side ensure plan against
@@ -111,20 +132,24 @@ func buildNfsServerEnsurePlan(lab *config.Lab, eo *nfsExportOwner) (nfsServerEns
 	}
 
 	owner := eo.owner
-	return nfsServerEnsurePlan{
-		labName:          lab.Name,
-		ownerName:        owner.Name,
-		labDataset:       fmt.Sprintf("%s/labs/%s", nfsServerRootDataset, owner.Name),
-		imagesDataset:    fmt.Sprintf("%s/labs/%s/images", nfsServerRootDataset, owner.Name),
-		backupDataset:    fmt.Sprintf("%s/labs/%s/backup", nfsServerRootDataset, owner.Name),
-		sharedIsoDataset: fmt.Sprintf("%s/shared/iso", nfsServerRootDataset),
-		mgmtCIDR:         mgmtCIDR,
-		rwMemberCIDRs:    rwMemberCIDRs,
-		quotaGB:          config.EffectiveNFSQuotaGB(owner),
-		skippedMembers:   skipped,
+	var keepLive []string
+	if len(skipped) > 0 {
 		// A skipped member's subnet may well be in the live ACL, so the
 		// rewrite must keep the live entries.
-		keepLiveRwEntries: len(skipped) > 0,
+		keepLive = append(keepLive, nfsKeepLiveUnresolved)
+	}
+	return nfsServerEnsurePlan{
+		labName:           lab.Name,
+		ownerName:         owner.Name,
+		labDataset:        fmt.Sprintf("%s/labs/%s", nfsServerRootDataset, owner.Name),
+		imagesDataset:     fmt.Sprintf("%s/labs/%s/images", nfsServerRootDataset, owner.Name),
+		backupDataset:     fmt.Sprintf("%s/labs/%s/backup", nfsServerRootDataset, owner.Name),
+		sharedIsoDataset:  fmt.Sprintf("%s/shared/iso", nfsServerRootDataset),
+		mgmtCIDR:          mgmtCIDR,
+		rwMemberCIDRs:     rwMemberCIDRs,
+		quotaGB:           config.EffectiveNFSQuotaGB(owner),
+		skippedMembers:    skipped,
+		keepLiveRwBecause: keepLive,
 	}, nil
 }
 
@@ -138,7 +163,7 @@ func buildNfsServerEnsurePlan(lab *config.Lab, eo *nfsExportOwner) (nfsServerEns
 func nfsServerDryRunSteps(plan nfsServerEnsurePlan) [][]string {
 	rw := nfsLabRwSharenfs(plan.rwMemberCIDRs)
 	shareRow := func(dataset string) []string {
-		if plan.keepLiveRwEntries {
+		if plan.keepsLiveRwEntries() {
 			// The written value depends on the live rw= list, which only an
 			// ssh read can see, so the row states the ensured outcome.
 			return []string{
@@ -210,16 +235,17 @@ func nfsLabRwSharenfsKeepingLive(live string, cidrs []string) (string, error) {
 	return fmt.Sprintf("rw=%s,%s", strings.Join(tokens, ":"), nfsServerLabRwSharenfsOpts), nil
 }
 
-// nfsEnsureLabRwSharenfs ensures dataset's rw sharenfs ACL. With keepLive
-// false it writes exactly cidrs, through nfsZfsEnsureProp. With keepLive
-// true it first reads the live value and writes its union with cidrs
-// (nfsLabRwSharenfsKeepingLive). A live value that cannot be read or
-// understood refuses the rewrite rather than risk dropping an entry. It
-// returns whether a write happened and the value the dataset now holds.
+// nfsEnsureLabRwSharenfs ensures dataset's rw sharenfs ACL. With an empty
+// keepLiveBecause it writes exactly cidrs, through nfsZfsEnsureProp.
+// Otherwise it first reads the live value and writes its union with cidrs
+// (nfsLabRwSharenfsKeepingLive). keepLiveBecause says why the live entries
+// must stay, and a live value that cannot be read or understood refuses the
+// rewrite with that reason rather than risk dropping an entry. It returns
+// whether a write happened and the value the dataset now holds.
 func nfsEnsureLabRwSharenfs(
-	deps *cli.Deps, host, dataset string, cidrs []string, keepLive bool,
+	deps *cli.Deps, host, dataset string, cidrs []string, keepLiveBecause string,
 ) (changed bool, value string, err error) {
-	if !keepLive {
+	if keepLiveBecause == "" {
 		want := nfsLabRwSharenfs(cidrs)
 		changed, err = nfsZfsEnsureProp(deps, host, dataset, "sharenfs", want)
 		return changed, want, err
@@ -228,14 +254,14 @@ func nfsEnsureLabRwSharenfs(
 	current, gerr := nfsZfsGetProp(deps, host, dataset, "sharenfs")
 	if gerr != nil {
 		return false, "", fmt.Errorf(
-			"refusing to rewrite the rw ACL, because pmx must keep its live entries while a lab file "+
-				"cannot be parsed and could not read them: %w", gerr)
+			"refusing to rewrite the rw ACL, because pmx must keep its live entries while %s, "+
+				"and it could not read them: %w", keepLiveBecause, gerr)
 	}
 	want, uerr := nfsLabRwSharenfsKeepingLive(current, cidrs)
 	if uerr != nil {
 		return false, "", fmt.Errorf(
-			"refusing to rewrite the rw ACL, because pmx must keep its live entries while a lab file "+
-				"cannot be parsed and cannot read them: %w; fix the lab file, or set the ACL by hand", uerr)
+			"refusing to rewrite the rw ACL, because pmx must keep its live entries while %s, "+
+				"and it cannot read them: %w; fix that lab's config, or set the ACL by hand", keepLiveBecause, uerr)
 	}
 	if current == want {
 		return false, want, nil
@@ -419,7 +445,7 @@ func nfsSharedIsoAppendSubnet(current, mgmtCIDR string) (string, error) {
 // recordsize), ensure the lab's quota-parent dataset carries the resolved
 // `quota` (never `refquota` — see plan.quotaGB's doc comment), ensure both
 // images/backup carry the lab-scoped rw sharenfs value (merged with the live
-// entries when plan.keepLiveRwEntries is set), then ensure the
+// entries when plan.keepsLiveRwEntries reports so), then ensure the
 // cluster-wide shared/iso export's ro= subnet list includes this lab's mgmt
 // /24 (never removing or reordering any OTHER lab's entry). Returns one
 // STEP/STATUS row per sub-step, in this same order, for the caller to render
@@ -450,7 +476,7 @@ func nfsServerEnsure(deps *cli.Deps, host string, plan nfsServerEnsurePlan) ([][
 	rows = append(rows, []string{plan.labDataset + " quota", nfsServerPropStatus(quotaChanged, quotaValue)})
 
 	for _, dataset := range []string{plan.imagesDataset, plan.backupDataset} {
-		changed, rw, serr := nfsEnsureLabRwSharenfs(deps, host, dataset, plan.rwMemberCIDRs, plan.keepLiveRwEntries)
+		changed, rw, serr := nfsEnsureLabRwSharenfs(deps, host, dataset, plan.rwMemberCIDRs, plan.keepLiveRwReason())
 		if serr != nil {
 			return nil, fmt.Errorf("ensure sharenfs on %q: %w", dataset, serr)
 		}

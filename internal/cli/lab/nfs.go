@@ -241,12 +241,12 @@ func runNfsAttach(cmd *cobra.Command, name string, dryRun bool) error {
 	if err != nil {
 		return err
 	}
-	// A lab file that could not be parsed might be a member of this export,
+	// A lab entry that could not be parsed might be a member of this export,
 	// so the rw ACL rewrite keeps every live entry instead of narrowing to
 	// the members pmx can see. A misconfigured member whose subnet could not
-	// be resolved has already set the same flag.
+	// be resolved has already added its own reason.
 	if len(set.Unparsed) > 0 {
-		serverPlan.keepLiveRwEntries = true
+		serverPlan.keepLiveRwBecause = append(serverPlan.keepLiveRwBecause, nfsKeepLiveUnparsed)
 	}
 	notes, flushNotes := deferredNotes(cmd)
 	defer flushNotes()
