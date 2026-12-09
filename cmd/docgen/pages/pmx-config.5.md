@@ -584,31 +584,15 @@ misconfigured lab's error on stderr, naming the lab, where it is defined,
 and every issue on its own line, and it still exits 0. A verb that names a
 misconfigured lab prints that lab's error and exits non-zero.
 
-Checks that span labs, such as the vnet ID collision check, NFS export
-membership, and the **pmx lab create** capacity gate, still count every lab
-that parsed, valid or not. The capacity gate counts a misconfigured lab at
-no more than the largest supported node count. A lab that could not be
-parsed at all is left out of those checks, with a note on stderr after the
-command's own output. **pmx lab config add** and **pmx lab net apply**
-proceed with that note, but **pmx lab create** refuses a new lab, one whose
-resource pool does not exist yet, when its vnet already exists, because the
-vnet may belong to the lab pmx cannot read. Because such a lab might also
-alias any lab's NFS export, no NFS step removes an entry from an export's
-rw ACL while it exists. **pmx lab nfs attach** writes the union of the live
-ACL and the computed member set, and refuses to rewrite an ACL it cannot
-read or whose options it would drop. **pmx lab nfs detach** refuses to
-detach an export owner, and a member's detach skips the ACL narrowing step
-and leaves the ACL as it was. A misconfigured member whose management
-subnet cannot be worked out is treated the same way. **pmx lab nfs attach**
-and **pmx lab scale** refuse to act for a lab whose export owner is
-misconfigured, while **pmx lab nfs detach** and **pmx lab nfs status**
-still work.
+Checks that span labs, such as the vnet ID collision check, NFS export membership, and the **pmx lab create** capacity gate, still count every lab that parsed, valid or not. The capacity gate counts a misconfigured lab at no more than the largest supported node count. A lab that could not be parsed at all is left out of those checks, with a note on stderr after the command's own output. **pmx lab config add** proceeds with that note.
 
-Only a few failures stop every lab verb, which are a malformed **include**
-pattern, a config.yml whose permissions cannot be checked, a config.yml
-that is readable by group or other while it sets **default_user_password**,
-and a configuration that could not be loaded at all, such as invalid YAML
-or a type error outside **labs:**.
+Since vnet IDs come from the first characters of a lab's name, a live vnet with this lab's ID may belong to the lab pmx cannot read. So while any entry cannot be parsed, **pmx lab create**, **pmx lab net apply**, and **pmx lab scale** check each of the lab's vnets that already exists before they change anything, and refuse when one does not look like this lab's own. A live vnet counts as the lab's own when it is in the lab's zone, has the tag the lab configures (when the zone takes tags), has the alias the lab configures (when it sets one), and has either no subnets or a subnet with the lab's CIDR. That exemption lets a create rerun, a scale, and a net apply keep working on a lab's own vnets, including a leftover vnet from a create that stopped before its subnet step. The refusal names each vnet and each entry that could not be parsed. A **pmx lab net apply --dry-run** makes no change and skips the check.
+
+Because such a lab might also alias any lab's NFS export, no NFS step removes an entry from an export's rw ACL while it exists. **pmx lab nfs attach** writes the union of the live ACL and the computed member set, and refuses to rewrite an ACL it cannot read or whose options it would drop. **pmx lab nfs detach** of a member skips the ACL narrowing step and leaves the ACL as it is. **pmx lab nfs detach** of an export owner proceeds, since it changes nothing on the server, but it prints a warning on stderr that names each entry that could not be parsed and says not to destroy the export's datasets until each one is fixed. An owner detach is still refused while a lab that parsed is a member of the export. A misconfigured member whose management subnet cannot be worked out keeps the ACL in the same way. **pmx lab nfs attach** and **pmx lab scale** refuse to act for a lab whose export owner is misconfigured, including an owner whose entry cannot be parsed. **pmx lab nfs detach** and **pmx lab nfs status** still work for a member in that case. They take the owner from **storage.nfs_export** and the members from the labs pmx could read, and status notes on stderr that the owner's configuration is unreadable.
+
+A verb that names a lab pmx cannot find prints the full error of each entry that could not be parsed after the not-found message, since one of them may define that lab under a name pmx could not read.
+
+Only a few failures stop every lab verb, which are a malformed **include** pattern, a config.yml whose permissions cannot be checked, a config.yml that is readable by group or other while it sets **default_user_password**, a **labs:** value in config.yml that is not a mapping, and a configuration that could not be loaded at all, such as invalid YAML or a type error outside **labs:**.
 
 **pmx lab config add <name>** is the normal way to create one of these
 files: it writes a new, fully-commented **<labs_dir>/<name>.yaml** built

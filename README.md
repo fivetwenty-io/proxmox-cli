@@ -1305,14 +1305,9 @@ file under `labs_dir`, so hand-written comments in `config.yml` are never
 lost to a struct-marshal round trip. See `man 5 pmx-config` for the full
 lab schema.
 
-A misconfigured lab only breaks itself. `pmx lab list` shows every healthy
-lab, then prints each broken lab's error on stderr with the file it came
-from and every issue on its own line, and it still exits 0. A verb that
-targets a broken lab prints that lab's error and exits non-zero, while
-verbs on other labs keep working. That holds for an inline lab in
-`config.yml` too: a value that does not fit the lab schema becomes that
-lab's error, with its line and column, and the rest of the file still
-loads.
+A misconfigured lab usually breaks only itself. `pmx lab list` shows every healthy lab, then prints each broken lab's error on stderr with the file it came from and every issue on its own line, and it still exits 0. A verb that targets a broken lab prints that lab's error and exits non-zero, while verbs on other labs keep working. That holds for an inline lab in `config.yml` too, where a value that does not fit the lab schema becomes that lab's error, with its line and column, and the rest of the file still loads.
+
+There are a few exceptions. Two labs that share a vnet ID, or two definitions of the same lab name, put every lab involved in error, not just one of them. And while any lab entry cannot be parsed at all, pmx cannot see which vnets and NFS exports that lab uses, so some verbs on healthy labs refuse rather than risk changing what it owns. `pmx lab create`, `pmx lab net apply`, and `pmx lab scale` refuse to touch a live vnet that does not match the lab's own zone, tag, alias, and subnet. The NFS verbs never remove an entry from an export's rw ACL, `pmx lab nfs attach` refuses to rewrite an ACL it cannot read, and an export owner's `pmx lab nfs detach` warns you not to destroy the export until each entry is fixed. See `man 5 pmx-config` for the details.
 
 A lab can also be a multi-node nested PVE cluster: `topology.nodes` (1-5),
 `topology.qdevice` (`auto`/`never`), and per-node `topology.node_overrides`
