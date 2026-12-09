@@ -134,7 +134,17 @@ func labFromSet(set *config.LabSet, name string) (*config.Lab, error) {
 			msg += fmt.Sprintf("; misconfigured, and not usable until fixed: %s "+
 				"(run `pmx lab list` to see each error)", bad)
 		}
-		return nil, errors.New(msg)
+		// An entry that could not be parsed may be the lab asked for, under
+		// a name pmx could not read, so its full error follows.
+		var b strings.Builder
+		b.WriteString(msg)
+		for _, u := range set.Unparsed {
+			if labErr, ok := set.Errors[u.Name]; ok {
+				b.WriteString("\n")
+				b.WriteString(labErr.Error())
+			}
+		}
+		return nil, errors.New(b.String())
 	}
 
 	return lab, nil
@@ -161,16 +171,17 @@ func writeLabConfigErrors(w io.Writer, set *config.LabSet) {
 	}
 }
 
-// noteUnparsedLabFiles writes one stderr note per lab file in set whose
-// content could not be parsed at all. Such a file's lab is unknown to every
-// cross-lab check, so the note names the file, says what the check could
-// not see (consequence), and points at the command that prints the error.
+// noteUnparsedLabFiles writes one stderr note per lab entry in set whose
+// content could not be parsed at all. Such an entry's lab is unknown to every
+// cross-lab check, so the note names the entry (unparsedEntry), says what the
+// check could not see (consequence), and points at the command that prints
+// the error.
 func noteUnparsedLabFiles(w io.Writer, set *config.LabSet, consequence string) {
 	for _, u := range set.Unparsed {
 		_, _ = fmt.Fprintf(w,
-			"note: left out lab file %s (lab %q) because it could not be parsed, so %s; "+
+			"note: left out %s because it could not be parsed, so %s; "+
 				"run `pmx lab config show %s` to see the error\n",
-			u.Path, u.Name, consequence, u.Name)
+			unparsedEntry(u), consequence, u.Name)
 	}
 }
 
