@@ -233,18 +233,23 @@ func TestConfigAdd_VnetIDCollidesWithMisconfiguredLab_Refused(t *testing.T) {
 
 // --- NFS export membership --------------------------------------------------
 
-func TestNfsDetach_OwnerRefusesWhileALabFileIsUnparsable(t *testing.T) {
+func TestNfsDetach_OwnerWarnsWhileALabFileIsUnparsable(t *testing.T) {
 	lab := multiNodeTestLab("wayne", 1, "")
 	cfgPath, labsDir := writeConfigWithLabFiles(t,
 		&config.Config{Labs: map[string]*config.Lab{"wayne": lab}},
 		map[string]string{"gamma.yaml": brokenLabFileBody})
 	cmd, fake := buildGuestSSHCmd(t, cfgPath, newNfsCmd())
 
-	_, _, err := runGuestCmdSplit(cmd, "detach", "wayne", "--yes")
-	require.Error(t, err)
-	assert.ErrorContains(t, err, "cannot detach")
-	assert.ErrorContains(t, err, filepath.Join(labsDir, "gamma.yaml")+` (lab "gamma")`)
-	assert.Empty(t, fake.Calls, "the refusal must come before any ssh call")
+	stdout, stderr, err := runGuestCmdSplit(cmd, "detach", "wayne", "--yes")
+	require.NoError(t, err, "an owner detach changes nothing on the server, so it proceeds")
+	assert.Contains(t, stdout, "removed")
+	assert.Contains(t, stderr, "warning: lab \"wayne\" owns the NFS export tank/nfs/labs/wayne")
+	assert.Contains(t, stderr, filepath.Join(labsDir, "gamma.yaml")+` (lab "gamma")`)
+	assert.Contains(t, stderr, "do not destroy tank/nfs/labs/wayne until each entry is fixed")
+	require.Len(t, fake.Calls, 6, "only the client-side probes and removes")
+	for _, call := range fake.Calls {
+		assert.NotContains(t, strings.Join(call.Args, " "), "sharenfs")
+	}
 }
 
 func TestNfsDetach_OwnerWithMisconfiguredMember_Refuses(t *testing.T) {
@@ -272,8 +277,8 @@ func TestNfsDetach_MemberProceedsWithOneNoteAboutUnparsableFile(t *testing.T) {
 	assert.Contains(t, stdout, "pvesm remove nfs-images")
 	assert.Contains(t, stdout, "skip (rw ACL left as it was")
 	assert.NotContains(t, stdout, "zfs set sharenfs", "the ACL narrowing step is skipped")
-	assert.Equal(t, 1, strings.Count(stderr, "note: left the rw ACL of tank/nfs/labs/pvecpi/images and "+
-		"tank/nfs/labs/pvecpi/backup as it was"), "stderr: %s", stderr)
+	assert.Equal(t, 1, strings.Count(stderr, "note: pmx leaves the rw ACL of tank/nfs/labs/pvecpi/images and "+
+		"tank/nfs/labs/pvecpi/backup as it is"), "stderr: %s", stderr)
 	assert.Contains(t, stderr, filepath.Join(labsDir, "gamma.yaml")+` (lab "gamma")`)
 	assert.Empty(t, fake.Calls)
 }
@@ -291,7 +296,7 @@ func TestNfsAttach_DryRun_NotesUnparsableFileOnceAndProceeds(t *testing.T) {
 	assert.Contains(t, stdout, "ensure tank/nfs/labs/wayne/images's sharenfs rw= list includes @"+
 		nfsServerTestMgmtCIDR+", keeping every existing entry")
 	assert.NotContains(t, stdout, "zfs set sharenfs=rw=")
-	assert.Equal(t, 1, strings.Count(stderr, "note: kept every existing entry in the rw ACL of "+
+	assert.Equal(t, 1, strings.Count(stderr, "note: pmx keeps every existing entry in the rw ACL of "+
 		"tank/nfs/labs/wayne/images and tank/nfs/labs/wayne/backup"), "stderr: %s", stderr)
 	assert.Contains(t, stderr, filepath.Join(labsDir, "gamma.yaml")+` (lab "gamma")`)
 	assert.NotContains(t, stderr, `lab "beta"`, "a misconfigured lab that parsed needs no note")
@@ -355,7 +360,7 @@ func TestNfsAttach_UnparsableSibling_KeepsLiveACLEntries(t *testing.T) {
 		"tank/nfs/labs/pvecpi/images"), fake.Calls[4].Args, "the extra live subnet must survive")
 	assert.Equal(t, append(append([]string{}, nfsServerSSHDest...), "zfs", "set", "sharenfs="+aclTestUnionWithExtra,
 		"tank/nfs/labs/pvecpi/backup"), fake.Calls[6].Args, "the extra live subnet must survive")
-	assert.Equal(t, 1, strings.Count(stderr, "note: kept every existing entry in the rw ACL of "+
+	assert.Equal(t, 1, strings.Count(stderr, "note: pmx keeps every existing entry in the rw ACL of "+
 		"tank/nfs/labs/pvecpi/images and tank/nfs/labs/pvecpi/backup"), "stderr: %s", stderr)
 	assert.Contains(t, stderr, filepath.Join(labsDir, "gamma.yaml")+` (lab "gamma")`)
 }
@@ -434,8 +439,8 @@ func TestNfsDetach_UnparsableSibling_MemberSkipsACLNarrowing(t *testing.T) {
 	for _, call := range fake.Calls {
 		assert.NotContains(t, strings.Join(call.Args, " "), "sharenfs")
 	}
-	assert.Equal(t, 1, strings.Count(stderr, "note: left the rw ACL of tank/nfs/labs/pvecpi/images and "+
-		"tank/nfs/labs/pvecpi/backup as it was"), "stderr: %s", stderr)
+	assert.Equal(t, 1, strings.Count(stderr, "note: pmx leaves the rw ACL of tank/nfs/labs/pvecpi/images and "+
+		"tank/nfs/labs/pvecpi/backup as it is"), "stderr: %s", stderr)
 	assert.Contains(t, stderr, filepath.Join(labsDir, "gamma.yaml")+` (lab "gamma")`)
 }
 

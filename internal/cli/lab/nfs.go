@@ -192,11 +192,13 @@ func newNfsAttachCmd() *cobra.Command {
 			"converges the whole group's ACL.\n\n" +
 			"The named owner lab must exist, and must not itself point nfs_export at a third " +
 			"lab.\n\n" +
-			"A lab file that cannot be parsed might belong to a lab that shares this export, so " +
-			"while such a file exists the rw ACL is never narrowed. Attach then writes the union " +
+			"A lab entry that cannot be parsed might belong to a lab that shares this export, so " +
+			"while such an entry exists the rw ACL is never narrowed. Attach then writes the union " +
 			"of the live ACL already on the server and the computed member set, and prints a note " +
-			"on stderr naming each such file. If the live ACL cannot be read, or is not an rw= " +
-			"subnet list, attach refuses to rewrite it rather than guess.",
+			"on stderr naming each such entry. If the live ACL cannot be read, or is not an rw= " +
+			"subnet list, attach refuses to rewrite it rather than guess.\n\n" +
+			"Attach refuses when the export owner is misconfigured, including when its entry cannot " +
+			"be parsed, because it creates, sizes, and shares the export from the owner's config.",
 		Example: `  pmx lab nfs attach wayne
   pmx lab nfs attach wayne --dry-run`,
 		Args: cobra.ExactArgs(1),
@@ -447,6 +449,9 @@ func newNfsStatusCmd() *cobra.Command {
 			"Also reports the resolved NFS export owner (this lab's own name, unless " +
 			"storage.nfs_export aliases another lab) and every other lab currently sharing that " +
 			"same export.\n\n" +
+			"When the export owner's entry cannot be parsed, status still reports the lab's " +
+			"storage entries, takes the owner from storage.nfs_export, lists only the members " +
+			"pmx could read, and says so in a note on stderr.\n\n" +
 			"Read-only: never mutates anything.",
 		Example: `  pmx lab nfs status wayne`,
 		Args:    cobra.ExactArgs(1),
@@ -469,12 +474,15 @@ func runNfsStatus(cmd *cobra.Command, name string) error {
 	if err != nil {
 		return err
 	}
-	exportOwner, err := resolveNfsExportOwnerInSet(set, lab)
+	// Status never acts on the owner's config, so an owner whose entry
+	// cannot be parsed still lets it report what it can, with a note.
+	exportOwner, err := resolveNfsExportOwnerForMember(set, lab)
 	if err != nil {
 		return err
 	}
 	notes, flushNotes := deferredNotes(cmd)
 	defer flushNotes()
+	noteNfsOwnerUnreadable(notes, exportOwner)
 	noteUnparsedLabFiles(notes, set, nfsMembershipConsequence)
 
 	node0IP, err := labNodeMgmtIP(lab.Network, 0)
@@ -538,12 +546,16 @@ func newNfsDetachCmd() *cobra.Command {
 			"member when its file parses. A lab that owns and is the sole " +
 			"member of its own export (today's non-aliased shape) is unaffected, because detach " +
 			"never touches server-side state for it, exactly as before this feature existed.\n\n" +
-			"A lab file that cannot be parsed at all might alias any lab's export. While such a " +
-			"file exists, detaching an export owner is refused, and that includes a non-aliased " +
-			"lab, which owns its own export. The error names each such file. Detaching a member " +
-			"that aliases another lab's export still proceeds, but it skips the rw ACL narrowing " +
-			"step and leaves the owner's ACL as it was, since that file's lab might still need an " +
-			"entry in it. A note on stderr names each such file.",
+			"A lab entry that cannot be parsed at all might alias any lab's export. While such an " +
+			"entry exists, detaching an export owner still proceeds, because an owner detach changes " +
+			"nothing on the server, and that includes a non-aliased lab, which owns its own export. " +
+			"A warning on stderr names each such entry and says not to destroy the export's datasets " +
+			"until each one is fixed, since its lab might still use them. Detaching a member that " +
+			"aliases another lab's export also proceeds, but it skips the rw ACL narrowing step and " +
+			"leaves the owner's ACL as it is, since that lab's subnet might still need to be in it. " +
+			"A note on stderr names each such entry.\n\n" +
+			"A member still detaches when its export owner's own entry cannot be parsed, because " +
+			"detach never reads the owner's config.",
 		Example: `  pmx lab nfs detach wayne --yes
   pmx lab nfs detach wayne --dry-run`,
 		Args: cobra.ExactArgs(1),
@@ -568,7 +580,10 @@ func runNfsDetach(cmd *cobra.Command, name string, dryRun, yes bool) error {
 	if err != nil {
 		return err
 	}
-	exportOwner, err := resolveNfsExportOwnerInSet(set, lab)
+	// Detach never acts on the owner's config, so a member whose owner's
+	// entry cannot be parsed still detaches. The unparsable entry keeps the
+	// rw ACL as it is below.
+	exportOwner, err := resolveNfsExportOwnerForMember(set, lab)
 	if err != nil {
 		return err
 	}
@@ -590,11 +605,17 @@ func runNfsDetach(cmd *cobra.Command, name string, dryRun, yes bool) error {
 			name, nfsServerRootDataset, lab.Name, strings.Join(nfsExportMemberNames(remainingMembers), ", "))
 	}
 
-	// A lab file that could not be parsed might alias this lab's export, and
-	// nothing in its unknown content can rule that out, so an owner detach
-	// refuses for the same reason the shared-owner case above does.
-	if isOwner && len(set.Unparsed) > 0 {
-		return nfsDetachUnparsedOwnerError(name, lab.Name, set.Unparsed)
+	// Notes and warnings print before the confirmation prompt, or after the
+	// output on a dry run, and are worded to hold either way.
+	notes, flushNotes := deferredNotes(cmd)
+	defer flushNotes()
+
+	// A lab entry that could not be parsed might alias this lab's export,
+	// and nothing in its unknown content can rule that out. An owner detach
+	// changes nothing on the server, so it proceeds, with a warning not to
+	// destroy the export's datasets until each entry is fixed.
+	if isOwner {
+		warnNfsOwnerDetachUnparsed(notes, lab.Name, set.Unparsed)
 	}
 
 	node0IP, err := labNodeMgmtIP(lab.Network, 0)
@@ -620,12 +641,12 @@ func runNfsDetach(cmd *cobra.Command, name string, dryRun, yes bool) error {
 	// state" contract for that (today's default) case.
 	recomputeACL := sharesExport && !isOwner
 
-	// A lab file that could not be parsed might be a member of this export
+	// A lab entry that could not be parsed might be a member of this export
 	// whose subnet the narrowed ACL would drop, and so might a misconfigured
 	// member whose subnet cannot be resolved. In either case the narrowing
 	// step is skipped (the rest of the detach still runs) and the ACL is left
-	// as it was. Reaching here with an unparsed file means this lab is not
-	// the owner, since an owner detach refused above.
+	// as it was. An owner never narrows the ACL, so this applies to members
+	// only.
 	var (
 		remainingCIDRs []string
 		skipped        []string
@@ -637,8 +658,6 @@ func runNfsDetach(cmd *cobra.Command, name string, dryRun, yes bool) error {
 		}
 	}
 	keepACL := recomputeACL && (len(set.Unparsed) > 0 || len(skipped) > 0)
-	notes, flushNotes := deferredNotes(cmd)
-	defer flushNotes()
 	if keepACL {
 		recomputeACL = false
 		noteNfsACLKept(notes, exportOwner.owner.Name, nfsACLKeptOnDetach, set.Unparsed, skipped)
@@ -647,7 +666,7 @@ func runNfsDetach(cmd *cobra.Command, name string, dryRun, yes bool) error {
 		if !keepACL {
 			return nil
 		}
-		reason := "a lab file could not be parsed"
+		reason := "a lab entry could not be parsed"
 		if len(set.Unparsed) == 0 {
 			reason = "a misconfigured member's subnet could not be resolved"
 		}
@@ -685,6 +704,7 @@ func runNfsDetach(cmd *cobra.Command, name string, dryRun, yes bool) error {
 	}
 
 	if !yes {
+		flushNotes()
 		ok, cerr := confirmYesNo(cmd, fmt.Sprintf(
 			"Detach NFS storage (%s) from lab %q?", strings.Join(ids, ", "), name))
 		if cerr != nil {

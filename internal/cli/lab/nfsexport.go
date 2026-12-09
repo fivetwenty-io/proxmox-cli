@@ -3,6 +3,7 @@ package lab
 import (
 	"fmt"
 	"io"
+	"slices"
 	"sort"
 	"strings"
 
@@ -31,6 +32,13 @@ type nfsExportOwner struct {
 	// the ownership was resolved from a plain map, which holds valid labs
 	// only.
 	misconfigured map[string]*config.LabConfigError
+
+	// unreadableOwner is the owner's lab entry when it could not be parsed
+	// and the ownership was resolved for nfs detach or nfs status of a
+	// member (resolveNfsExportOwnerForMember). owner is then a stand-in that
+	// carries only the name storage.nfs_export gives, and it is never asked
+	// for a subnet. It is nil otherwise.
+	unreadableOwner *config.UnparsedLabFile
 }
 
 // requireHealthyOwner refuses a verb that creates, sizes, or shares the
@@ -59,6 +67,12 @@ func (eo *nfsExportOwner) requireHealthyOwner(lab *config.Lab) error {
 func (eo *nfsExportOwner) memberCIDRs(members []*config.Lab) (cidrs, skipped []string, err error) {
 	cidrs = make([]string, 0, len(members))
 	for _, m := range members {
+		if eo.unreadableOwner != nil && m == eo.owner {
+			// The stand-in owner has no network to read. The caller keeps the
+			// live ACL whenever an entry is unreadable, so leaving it out
+			// drops nothing.
+			continue
+		}
 		c, cerr := labMgmtCIDR(m.Network)
 		if cerr != nil {
 			if _, bad := eo.misconfigured[m.Name]; bad {
@@ -103,7 +117,7 @@ func resolveNfsExportOwner(labs map[string]*config.Lab, lab *config.Lab) (*nfsEx
 // definitions of a duplicated name count as members too. A storage.nfs_export
 // that names a misconfigured lab which did not parse reports that lab's
 // detailed error, since pmx cannot tell whether it owns an export at all.
-// Lab files whose content is unknown (set.Unparsed) cannot be counted here,
+// Lab entries whose content is unknown (set.Unparsed) cannot be counted here,
 // so callers note or refuse them.
 func resolveNfsExportOwnerInSet(set *config.LabSet, lab *config.Lab) (*nfsExportOwner, error) {
 	labs := set.Parsed()
@@ -123,6 +137,55 @@ func resolveNfsExportOwnerInSet(set *config.LabSet, lab *config.Lab) (*nfsExport
 	}
 	eo.misconfigured = set.Errors
 	return eo, nil
+}
+
+// resolveNfsExportOwnerForMember resolves lab's NFS export ownership for the
+// verbs that never act on the owner's config, nfs detach and nfs status. It
+// matches resolveNfsExportOwnerInSet, except when storage.nfs_export names a
+// lab whose entry could not be parsed at all. The owner is then built from
+// the name in storage.nfs_export alone, the members are the labs that parsed
+// and alias that name, and unreadableOwner records the entry so the caller
+// can say so. nfs attach and scale keep resolveNfsExportOwnerInSet, which
+// refuses such an owner, since they create, size, and share the export from
+// its config.
+func resolveNfsExportOwnerForMember(set *config.LabSet, lab *config.Lab) (*nfsExportOwner, error) {
+	if lab == nil {
+		return nil, fmt.Errorf("resolve NFS export owner: lab is nil")
+	}
+	ownerName := config.EffectiveNFSExport(lab)
+	labs := set.Parsed()
+	if _, parsed := labs[ownerName]; parsed || ownerName == lab.Name {
+		return resolveNfsExportOwnerInSet(set, lab)
+	}
+	idx := slices.IndexFunc(set.Unparsed, func(u config.UnparsedLabFile) bool { return u.Name == ownerName })
+	if idx < 0 {
+		return resolveNfsExportOwnerInSet(set, lab)
+	}
+	unreadable := set.Unparsed[idx]
+
+	labs[ownerName] = &config.Lab{Name: ownerName}
+	eo, err := resolveNfsExportOwnerWith(labs, set.Shadowed, lab)
+	if err != nil {
+		return nil, err
+	}
+	eo.misconfigured = set.Errors
+	eo.unreadableOwner = &unreadable
+	return eo, nil
+}
+
+// noteNfsOwnerUnreadable tells the operator on stderr that eo's owner could
+// not be parsed, so the owner and member rows nfs status prints come from
+// storage.nfs_export and the labs pmx could read. It prints nothing when the
+// owner was read.
+func noteNfsOwnerUnreadable(w io.Writer, eo *nfsExportOwner) {
+	if eo.unreadableOwner == nil {
+		return
+	}
+	_, _ = fmt.Fprintf(w,
+		"note: this lab's NFS export owner %q could not be parsed (%s), so the owner comes from "+
+			"storage.nfs_export and the members are only the labs pmx could read; run "+
+			"`pmx lab config show %s` to see the error\n",
+		eo.owner.Name, eo.unreadableOwner.Describe(), eo.unreadableOwner.Name)
 }
 
 // resolveNfsExportOwnerWith is resolveNfsExportOwner with extra member
@@ -198,19 +261,26 @@ func nfsExportMembersExcluding(members []*config.Lab, name string) []*config.Lab
 }
 
 // nfsMembershipConsequence is what noteUnparsedLabFiles tells the operator a
-// lab file of unknown content means for an NFS export membership check.
+// lab entry of unknown content means for an NFS export membership check.
 const nfsMembershipConsequence = "the NFS export membership check cannot tell whether that lab shares this export"
 
-// nfsDetachUnparsedOwnerError is the refusal `lab nfs detach` returns for an
-// export owner while any lab file could not be parsed. Such a file might set
-// storage.nfs_export to the owner, so detaching could strand a lab whose
-// config pmx cannot read. The error names every such file.
-func nfsDetachUnparsedOwnerError(name, owner string, unparsed []config.UnparsedLabFile) error {
-	return fmt.Errorf(
-		"lab %q: cannot detach: it owns the NFS export %s/labs/%s, and pmx cannot tell whether "+
-			"another lab still uses that export because these lab files could not be parsed: %s; fix or "+
-			"remove each file (`pmx lab config show <name>` prints its error), then detach again",
-		name, nfsServerRootDataset, owner, unparsedEntryList(unparsed))
+// warnNfsOwnerDetachUnparsed warns on stderr that lab name, which owns the
+// NFS export of the same name, is detaching while some lab entries could not
+// be parsed. An owner detach changes nothing on the server, so it proceeds,
+// but one of those entries might be a member of the export, so the export's
+// datasets must stay until each entry is fixed. The warning names every such
+// entry.
+func warnNfsOwnerDetachUnparsed(w io.Writer, name string, unparsed []config.UnparsedLabFile) {
+	if len(unparsed) == 0 {
+		return
+	}
+	export := fmt.Sprintf("%s/labs/%s", nfsServerRootDataset, name)
+	_, _ = fmt.Fprintf(w,
+		"warning: lab %q owns the NFS export %s, and these lab entries could not be parsed, so pmx "+
+			"cannot tell whether one of them still uses that export: %s; detach removes only this lab's "+
+			"storage entries, so do not destroy %s until each entry is fixed (`pmx lab config show <name>` "+
+			"prints its error)\n",
+		name, export, unparsedEntryList(unparsed), export)
 }
 
 // unparsedEntryList renders each unparsable lab entry, comma-separated, the
@@ -238,14 +308,15 @@ func unparsedEntry(u config.UnparsedLabFile) string {
 // note noteNfsACLKept prints. Each %s is the owner's images and backup
 // dataset pair.
 const (
-	nfsACLKeptOnAttach = "kept every existing entry in the rw ACL of %s"
-	nfsACLKeptOnDetach = "left the rw ACL of %s as it was, instead of removing this lab's subnet,"
+	nfsACLKeptOnAttach = "pmx keeps every existing entry in the rw ACL of %s when it writes it,"
+	nfsACLKeptOnDetach = "pmx leaves the rw ACL of %s as it is, rather than removing this lab's subnet from it,"
 )
 
-// noteNfsACLKept tells the operator on stderr, in one line, that the owner's
-// rw ACL kept its existing entries, and why. The reasons are the lab files
-// that could not be parsed (unparsed) and the misconfigured members whose
-// subnet could not be resolved (skipped, from memberCIDRs). lead is
+// noteNfsACLKept tells the operator on stderr, in one line, that pmx keeps
+// the owner's rw ACL entries, and why. The wording holds whether or not the
+// write then happens (a dry run, or a declined prompt). The reasons are the
+// lab entries that could not be parsed (unparsed) and the misconfigured
+// members whose subnet could not be resolved (skipped, from memberCIDRs). lead is
 // nfsACLKeptOnAttach or nfsACLKeptOnDetach. It prints nothing when there is
 // no reason.
 func noteNfsACLKept(w io.Writer, owner, lead string, unparsed []config.UnparsedLabFile, skipped []string) {
@@ -254,7 +325,7 @@ func noteNfsACLKept(w io.Writer, owner, lead string, unparsed []config.UnparsedL
 	}
 	reasons := make([]string, 0, len(skipped)+1)
 	if len(unparsed) > 0 {
-		reasons = append(reasons, "these lab files could not be parsed and might belong to a lab that uses "+
+		reasons = append(reasons, "these lab entries could not be parsed and might belong to a lab that uses "+
 			"this export: "+unparsedEntryList(unparsed))
 	}
 	reasons = append(reasons, skipped...)

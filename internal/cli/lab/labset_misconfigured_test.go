@@ -97,7 +97,7 @@ func TestNfsAttach_MisconfiguredMemberWithoutSubnet_KeepsLiveACLEntries(t *testi
 	require.GreaterOrEqual(t, len(fake.Calls), 7)
 	assert.Equal(t, append(append([]string{}, nfsServerSSHDest...), "zfs", "set", "sharenfs="+aclTestUnionWithExtra,
 		"tank/nfs/labs/pvecpi/images"), fake.Calls[4].Args, "the live entries must survive")
-	assert.Equal(t, 1, strings.Count(stderr, "note: kept every existing entry in the rw ACL of "+
+	assert.Equal(t, 1, strings.Count(stderr, "note: pmx keeps every existing entry in the rw ACL of "+
 		"tank/nfs/labs/pvecpi/images and tank/nfs/labs/pvecpi/backup"), "stderr: %s", stderr)
 	assert.Contains(t, stderr, `misconfigured member lab "pvecpiaz3" has no usable mgmt subnet`)
 }
@@ -111,8 +111,8 @@ func TestNfsDetach_MisconfiguredMemberWithoutSubnet_SkipsACLNarrowing(t *testing
 	assert.Contains(t, stdout, "pvesm remove nfs-images")
 	assert.Contains(t, stdout, "skip (rw ACL left as it was")
 	assert.NotContains(t, stdout, "zfs set sharenfs")
-	assert.Equal(t, 1, strings.Count(stderr, "note: left the rw ACL of tank/nfs/labs/pvecpi/images and "+
-		"tank/nfs/labs/pvecpi/backup as it was"), "stderr: %s", stderr)
+	assert.Equal(t, 1, strings.Count(stderr, "note: pmx leaves the rw ACL of tank/nfs/labs/pvecpi/images and "+
+		"tank/nfs/labs/pvecpi/backup as it is"), "stderr: %s", stderr)
 	assert.Contains(t, stderr, `misconfigured member lab "pvecpiaz3" has no usable mgmt subnet`)
 	assert.Empty(t, fake.Calls)
 }
