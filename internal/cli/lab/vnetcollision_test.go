@@ -120,12 +120,33 @@ func TestLabVerbClasses_EveryRunnableVerbIsClassified(t *testing.T) {
 func TestLabVerbClasses_NetworkVerbsRefuseASharedVnetID(t *testing.T) {
 	for _, path := range []string{
 		"create", "scale", "net apply", "nfs attach", "nfs detach", "sdn apply", "sdn vlan apply", "hostnet apply",
+		"cluster status", "nfs status", "ceph status",
 	} {
 		assert.Equal(t, labVerbNetwork, labVerbClasses[path], path)
 		assert.False(t, labVerbClasses[path].toleratesSharedVnetID(), path)
 	}
 	for _, path := range []string{"list", "status", "config show", "start", "stop", "destroy"} {
 		assert.True(t, labVerbClasses[path].toleratesSharedVnetID(), path)
+	}
+}
+
+func TestResolveLab_SharedVnetID_StatusReadsThatReachGuestsRefuse(t *testing.T) {
+	path := writeConfig(t, &config.Config{Labs: collidingLabs()})
+
+	for _, verb := range [][]string{{"nfs", "status"}, {"cluster", "status"}, {"ceph", "status"}} {
+		t.Run(strings.Join(verb, " "), func(t *testing.T) {
+			cmd := labVerbCmd(t, verb...)
+			cmd.SetContext(newCmdWithDeps(t, path).Context())
+			var stderr bytes.Buffer
+			cmd.SetErr(&stderr)
+
+			_, err := resolveLab(cmd, "pvecpi-az2")
+			require.Error(t, err)
+			var labErr *config.LabConfigError
+			require.True(t, errors.As(err, &labErr), "%T", err)
+			assert.ErrorContains(t, err, `vnet ID "pvecpiaz"`)
+			assert.Empty(t, stderr.String())
+		})
 	}
 }
 

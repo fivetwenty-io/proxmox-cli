@@ -20,7 +20,10 @@ import (
 type labVerbClass string
 
 const (
-	// labVerbReadOnly reads state and changes nothing.
+	// labVerbReadOnly reads state and changes nothing, from the outer
+	// Proxmox VE API or pmx's own config. A read that reaches the lab's
+	// guests, such as `nfs status`, `cluster status`, and `ceph status`, is
+	// labVerbNetwork instead.
 	labVerbReadOnly labVerbClass = "read-only"
 
 	// labVerbLabResources changes only the lab's own VMs and per-lab
@@ -38,9 +41,13 @@ const (
 	// their ACLs, the nested cluster's SDN, the nested nodes' bonds and
 	// bridges, or a guest's addresses), and every verb that changes anything
 	// inside the lab's guests, over ssh to their mgmt addresses or through
-	// the nested cluster's API. Those addresses sit behind the lab's vnet, so
-	// while another lab shares the vnet ID, pmx cannot be sure they reach
-	// this lab's guests. A verb missing from labVerbClasses is in this class.
+	// the nested cluster's API. A read that reaches the guests the same way
+	// is in this class too (`nfs status`, `cluster status`, `ceph status`),
+	// because it could report another lab's data, and `ceph status` would
+	// send this lab's context token to another lab's node. Those addresses
+	// sit behind the lab's vnet, so while another lab shares the vnet ID,
+	// pmx cannot be sure they reach this lab's guests. A verb missing from
+	// labVerbClasses is in this class.
 	labVerbNetwork labVerbClass = "network"
 )
 
@@ -54,9 +61,6 @@ var labVerbClasses = map[string]labVerbClass{
 	"list":             labVerbReadOnly,
 	"status":           labVerbReadOnly,
 	"config show":      labVerbReadOnly,
-	"cluster status":   labVerbReadOnly,
-	"nfs status":       labVerbReadOnly,
-	"ceph status":      labVerbReadOnly,
 	"start":            labVerbLabResources,
 	"stop":             labVerbLabResources,
 	"destroy":          labVerbLabResources,
@@ -65,6 +69,9 @@ var labVerbClasses = map[string]labVerbClass{
 	"config init":      labVerbLabResources,
 	"config add":       labVerbLabResources,
 	"context rm":       labVerbLabResources,
+	"cluster status":   labVerbNetwork,
+	"nfs status":       labVerbNetwork,
+	"ceph status":      labVerbNetwork,
 	"create":           labVerbNetwork,
 	"scale":            labVerbNetwork,
 	"net apply":        labVerbNetwork,
