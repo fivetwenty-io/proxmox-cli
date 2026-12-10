@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -89,7 +90,11 @@ func newDestroyCmd() *cobra.Command {
 			"machine's host name is the node's name and that its pve-ssl.pem fingerprint is the one " +
 			"the API reports for the node; any mismatch, an unreachable target, or a fingerprint the " +
 			"API will not return refuses the run. It also refuses outright when the API connection " +
-			"goes through a proxy, because ssh cannot follow one. --dry-run skips the check. " +
+			"goes through a proxy, because ssh cannot follow one. --dry-run skips the check.\n\n" +
+			"Destroy never removes the lab's SDN vnet or its subnets. When another lab uses the " +
+			"same vnet ID, or a lab entry cannot be parsed and so might, destroy still runs and " +
+			"prints a note on stderr that names that lab or entry and says the vnet stays in " +
+			"place, so it is not removed by hand while another lab may use it.\n\n" +
 			"Labs running Ceph should tear down the storage " +
 			"layer first (see the lab repo's Ceph teardown script); the OSD data is destroyed " +
 			"with the VMs either way.",
@@ -115,6 +120,11 @@ func newDestroyCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			set, err := resolveLabSet(cmd)
+			if err != nil {
+				return err
+			}
+			noteDestroyKeptVnets(labVerbNotes(cmd), set, lab)
 
 			poolID := labPoolID(lab)
 			stgID := storageID(lab)
@@ -287,6 +297,65 @@ func newDestroyCmd() *cobra.Command {
 		"do not remove the lab's pmx context or the keychain secret it references on destroy")
 
 	return cmd
+}
+
+// noteDestroyKeptVnets writes the stderr notes destroy prints about the
+// lab's vnets, which it never removes. Another lab, or a lab entry pmx cannot
+// read, may use the same vnet ID, and the vnet must then outlive this lab. It
+// writes one note per vnet ID the lab shares with another lab, and one note
+// naming every lab entry that could not be parsed, since each may use any of
+// the lab's vnet IDs.
+func noteDestroyKeptVnets(w io.Writer, set *config.LabSet, lab *config.Lab) {
+	if labErr := set.Errors[lab.Name]; labErr != nil {
+		for _, c := range labErr.VnetIDCollisions {
+			others := c.OtherLabs(lab.Name)
+			if len(others) == 0 {
+				continue
+			}
+			quoted := make([]string, len(others))
+			for i, other := range others {
+				quoted[i] = fmt.Sprintf("%q", other)
+			}
+			who, verb := "lab "+joinOxford(quoted), "uses"
+			if len(others) > 1 {
+				who, verb = "labs "+joinOxford(quoted), "use"
+			}
+			_, _ = fmt.Fprintf(w,
+				"note: vnet %q stays in place with its subnets, because %s %s the same vnet ID. pmx lab destroy "+
+					"never removes a lab's vnet, and this one must not be removed by hand while %s %s that ID\n",
+				c.ID, who, verb, who, verb)
+		}
+	}
+
+	if len(set.Unparsed) == 0 {
+		return
+	}
+	var ids []string
+	for _, v := range labConfiguredVnets(lab.Network) {
+		if v.id != "" && !slices.Contains(ids, fmt.Sprintf("%q", v.id)) {
+			ids = append(ids, fmt.Sprintf("%q", v.id))
+		}
+	}
+	if len(ids) == 0 {
+		return
+	}
+	vnets, same, these := "vnet "+ids[0]+" stays in place with its subnets", "the same vnet ID", "this one"
+	if len(ids) > 1 {
+		vnets = "vnets " + joinOxford(ids) + " stay in place with their subnets"
+		same, these = "one of the same vnet IDs", "any of them"
+	}
+	pronoun := "it"
+	if len(set.Unparsed) > 1 {
+		pronoun = "they"
+	}
+	entries := make([]string, len(set.Unparsed))
+	for i, u := range set.Unparsed {
+		entries[i] = unparsedEntry(u)
+	}
+	_, _ = fmt.Fprintf(w,
+		"note: %s, and %s could not be parsed, so %s may use %s. pmx lab destroy never removes a lab's vnet, "+
+			"so check each such entry before removing %s by hand (`pmx lab config show <name>` prints its error)\n",
+		vnets, joinOxford(entries), pronoun, same, these)
 }
 
 // destroyContextCleanupPreview returns the dry-run suffix describing what a

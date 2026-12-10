@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -331,4 +332,113 @@ func TestNfsAttach_SharedVnetID_Refuses(t *testing.T) {
 	require.Error(t, err)
 	assert.ErrorContains(t, err, `vnet ID "pvecpiaz"`)
 	assert.Empty(t, fake.Calls)
+}
+
+// --- destroy ---------------------------------------------------------------------
+
+// destroyVerbCmd is destroyTestCmd for the destroy command Group builds.
+func destroyVerbCmd(t *testing.T, configPath string, api *apiclient.APIClient) *cobra.Command {
+	t.Helper()
+	base := newCmdWithDeps(t, configPath)
+	deps := cli.GetDeps(base)
+	deps.API = api
+	deps.Node = "pve1"
+	deps.Out = output.New()
+	deps.Format = output.FormatPlain
+
+	cmd := labVerbCmd(t, "destroy")
+	cmd.SetContext(base.Context())
+	return cmd
+}
+
+// destroyOneVMFixture answers a destroy --purge of lab name's single stopped
+// VM 100 on pve1, recording each mutating call in calls, and fails the test
+// on any SDN change.
+func destroyOneVMFixture(t *testing.T, f *testhelper.FakePVE, name string, calls *[]string) {
+	t.Helper()
+	forbidSDNChanges(t, f)
+	destroyHandleClusterResources(f, map[string]any{
+		"vmid": 100, "node": "pve1", "pool": "lab-" + name, "name": "lab-" + name + "-0",
+		"status": "stopped", "type": "qemu",
+	})
+	f.HandleJSON("GET /api2/json/nodes/pve1/qemu/100/status/current", map[string]any{"status": "stopped", "vmid": 100})
+	deleteUPID := "UPID:pve1:00000002:00000002:65000000:qmdestroy:100:root@pam:"
+	f.HandleFunc("DELETE /api2/json/nodes/pve1/qemu/100", func(w http.ResponseWriter, _ *http.Request) {
+		*calls = append(*calls, "DeleteVM")
+		testhelper.WriteData(w, deleteUPID)
+	})
+	destroyHandleTaskStatus(f, "pve1", deleteUPID)
+	f.HandleFunc("DELETE /api2/json/pools", func(w http.ResponseWriter, _ *http.Request) {
+		*calls = append(*calls, "DeletePool")
+		testhelper.WriteData(w, nil)
+	})
+	f.HandleFunc("DELETE /api2/json/storage/tank-lab-"+name, func(w http.ResponseWriter, _ *http.Request) {
+		*calls = append(*calls, "DeleteStorage")
+		testhelper.WriteData(w, nil)
+	})
+}
+
+func TestDestroy_SharedVnetID_DestroysButKeepsTheVnet(t *testing.T) {
+	path := writeConfig(t, &config.Config{Labs: collidingLabs()})
+	f, ac := destroyFakeClient(t)
+	var calls []string
+	destroyOneVMFixture(t, f, "pvecpi-az2", &calls)
+
+	stdout, stderr, err := destroyRun(t, destroyVerbCmd(t, path, ac), "pvecpi-az2", "--yes", "--purge")
+	require.NoError(t, err)
+
+	assert.Equal(t, []string{"DeleteVM", "DeletePool", "DeleteStorage"}, calls)
+	assert.Contains(t, stdout.String(), `lab "pvecpi-az2" destroyed`)
+	assert.Contains(t, stderr.String(), sharedVnetWarning)
+	assert.Contains(t, stderr.String(), `note: vnet "pvecpiaz" stays in place with its subnets, because lab `+
+		`"pvecpi-az3" uses the same vnet ID. pmx lab destroy never removes a lab's vnet, and this one must not `+
+		`be removed by hand while lab "pvecpi-az3" uses that ID`)
+}
+
+func TestDestroy_SharedVnetID_DryRunNotesTheKeptVnet(t *testing.T) {
+	path := writeConfig(t, &config.Config{Labs: collidingLabs()})
+	f, ac := destroyFakeClient(t)
+	var calls []string
+	destroyOneVMFixture(t, f, "pvecpi-az2", &calls)
+
+	stdout, stderr, err := destroyRun(t, destroyVerbCmd(t, path, ac), "pvecpi-az2", "--dry-run", "--purge")
+	require.NoError(t, err)
+	assert.Empty(t, calls)
+	assert.Contains(t, stdout.String(), "[dry-run] would destroy")
+	assert.Contains(t, stderr.String(), `note: vnet "pvecpiaz" stays in place with its subnets`)
+}
+
+func TestDestroy_UnparsableEntry_KeepsTheVnetAndNamesTheEntry(t *testing.T) {
+	cfgPath, labsDir := writeConfigWithLabFiles(t,
+		&config.Config{Labs: map[string]*config.Lab{"alpha": cleanLab("alpha")}},
+		map[string]string{"gamma.yaml": brokenLabFileBody})
+	f, ac := destroyFakeClient(t)
+	var calls []string
+	destroyOneVMFixture(t, f, "alpha", &calls)
+
+	stdout, stderr, err := destroyRun(t, destroyVerbCmd(t, cfgPath, ac), "alpha", "--yes", "--purge")
+	require.NoError(t, err)
+
+	assert.Equal(t, []string{"DeleteVM", "DeletePool", "DeleteStorage"}, calls)
+	assert.Contains(t, stdout.String(), `lab "alpha" destroyed`)
+	assert.Contains(t, stderr.String(), `note: vnet "labalpha" stays in place with its subnets, and `+
+		`lab file `+filepath.Join(labsDir, "gamma.yaml")+` (lab "gamma") could not be parsed, so it may use the `+
+		`same vnet ID. pmx lab destroy never removes a lab's vnet, so check each such entry before removing this `+
+		`one by hand (`+"`pmx lab config show <name>`"+` prints its error)`)
+	assert.NotContains(t, stderr.String(), "warning:")
+}
+
+func TestDestroy_RerunAfterTheCollisionIsFixed_SucceedsWithoutNotes(t *testing.T) {
+	labs := collidingLabs()
+	labs["pvecpi-az3"].Network.VnetID = "pvecpi3"
+	path := writeConfig(t, &config.Config{Labs: labs})
+	f, ac := destroyFakeClient(t)
+	forbidSDNChanges(t, f)
+	destroyHandleClusterResources(f)
+
+	stdout, stderr, err := destroyRun(t, destroyVerbCmd(t, path, ac), "pvecpi-az2", "--yes")
+	require.NoError(t, err)
+	assert.Contains(t, stdout.String(), "nothing to destroy")
+	assert.NotContains(t, stderr.String(), "warning:")
+	assert.NotContains(t, stderr.String(), "note: vnet")
 }
