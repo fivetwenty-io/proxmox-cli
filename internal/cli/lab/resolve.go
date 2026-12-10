@@ -79,11 +79,30 @@ func validateLabPoolCharset(pool string) error {
 // Another lab's misconfiguration never affects the result. A name that is
 // itself misconfigured returns that lab's *config.LabConfigError, which
 // names its source and every issue, so the operator sees exactly what to
-// fix.
+// fix. The one exception is a lab whose only problem is a vnet ID it shares
+// with another lab: labForVerb returns it when cmd's declared class allows
+// that, with a warning.
 func resolveLab(cmd *cobra.Command, name string) (*config.Lab, error) {
 	set, err := resolveLabSet(cmd)
 	if err != nil {
 		return nil, err
+	}
+	return labForVerb(cmd, set, name)
+}
+
+// labForVerb returns the lab named name from set for the verb cmd. It
+// matches labFromSet, except for a lab in set.Colliding, whose only problem
+// is a vnet ID it shares with another lab. When cmd's class
+// (labVerbClassOf) tolerates that, the lab is returned and a warning naming
+// every lab that shares the ID, the ID, and the fix is queued to print after
+// the command's own output. Any other class gets the lab's
+// *config.LabConfigError, as for every misconfigured lab.
+func labForVerb(cmd *cobra.Command, set *config.LabSet, name string) (*config.Lab, error) {
+	if lab, ok := set.Colliding[name]; ok && labVerbClassOf(cmd).toleratesSharedVnetID() {
+		if labErr := set.Errors[name]; labErr != nil {
+			writeSharedVnetIDWarnings(labVerbNotes(cmd), labErr.VnetIDCollisions)
+		}
+		return lab, nil
 	}
 	return labFromSet(set, name)
 }
@@ -164,9 +183,14 @@ func misconfiguredLabNames(set *config.LabSet) string {
 // writeLabConfigErrors writes every per-lab error in set to w in lab-name
 // order, one detailed block per lab. Verbs that act on every lab (lab list)
 // call it after their own output, so the healthy labs render first and the
-// command still succeeds.
+// command still succeeds. A lab whose only problem is a shared vnet ID is
+// skipped here, because lab list shows it and writeSharedVnetIDWarnings
+// reports the collision instead.
 func writeLabConfigErrors(w io.Writer, set *config.LabSet) {
 	for _, labErr := range set.SortedErrors() {
+		if _, colliding := set.Colliding[labErr.Name]; colliding {
+			continue
+		}
 		_, _ = fmt.Fprintln(w, labErr.Error())
 	}
 }

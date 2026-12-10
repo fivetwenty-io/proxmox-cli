@@ -706,8 +706,10 @@ func newConfigShowCmd() *cobra.Command {
 			}
 
 			// A misconfigured lab returns its detailed error, naming where it
-			// is defined and every issue, rather than a half-valid render.
-			lab, err := labFromSet(set, name)
+			// is defined and every issue, rather than a half-valid render. A
+			// lab whose only problem is a shared vnet ID renders, followed by
+			// a warning about it.
+			lab, err := labForVerb(cmd, set, name)
 			if err != nil {
 				return err
 			}

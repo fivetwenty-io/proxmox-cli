@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/netip"
 	"sort"
 	"strconv"
@@ -333,10 +334,14 @@ func newListCmd() *cobra.Command {
 			"node/QDevice naming convention, or two VMs claiming the same role, still gets its " +
 			"row, with one warning per such VM on stderr.\n\n" +
 			"A misconfigured lab gets no row. That covers a lab file that does not parse, a lab " +
-			"name defined twice, a vnet ID that two labs share, and a lab that fails validation. " +
-			"After the table, the command prints each misconfigured lab's error on stderr, naming " +
-			"the lab, the place it is defined, and every issue, and it still exits 0. One broken " +
-			"lab never stops any other lab verb from working on a healthy lab.\n\n" +
+			"name defined twice, and a lab that fails validation. After the table, the command " +
+			"prints each misconfigured lab's error on stderr, naming the lab, the place it is " +
+			"defined, and every issue, and it still exits 0. One broken lab never stops any other " +
+			"lab verb from working on a healthy lab.\n\n" +
+			"A lab whose only problem is a vnet ID it shares with another lab still gets its row. " +
+			"After the table, a warning on stderr names the labs that share the ID, the ID, and the " +
+			"fix, which is an explicit network.vnet_id on one of them. Until then every lab verb " +
+			"that creates or changes either lab's network refuses.\n\n" +
 			"For a full per-node and QDevice breakdown of a multi-node lab, use " +
 			"`pmx lab status <name>`.",
 		Example: `  pmx lab list
@@ -349,11 +354,11 @@ func newListCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			labs := set.Valid
+			labs := listableLabs(cmd, set)
 
 			vms, err := listLiveVMs(cmd.Context(), deps)
 			if err != nil {
-				writeLabConfigErrors(cmd.ErrOrStderr(), set)
+				writeListLabProblems(cmd, set)
 				return err
 			}
 
@@ -384,12 +389,39 @@ func newListCmd() *cobra.Command {
 				rows = append(rows, []string{name, pool, nodeCount, vmidStr, node, status})
 			}
 
-			// The healthy labs render first. Each misconfigured lab's
-			// detailed error follows on stderr, and the list still succeeds.
+			// The usable labs render first. The shared vnet ID warnings and
+			// each misconfigured lab's detailed error follow on stderr, and
+			// the list still succeeds.
 			renderErr := deps.Out.Render(cmd.OutOrStdout(), output.Result{Headers: headers, Rows: rows}, deps.Format)
-			writeLabConfigErrors(cmd.ErrOrStderr(), set)
+			writeListLabProblems(cmd, set)
 			return renderErr
 		},
+	}
+}
+
+// listableLabs returns the labs lab list shows: every valid lab, plus every
+// lab whose only problem is a vnet ID it shares with another lab when cmd's
+// class tolerates that.
+func listableLabs(cmd *cobra.Command, set *config.LabSet) map[string]*config.Lab {
+	labs := make(map[string]*config.Lab, len(set.Valid)+len(set.Colliding))
+	maps.Copy(labs, set.Valid)
+	if labVerbClassOf(cmd).toleratesSharedVnetID() {
+		maps.Copy(labs, set.Colliding)
+	}
+	return labs
+}
+
+// writeListLabProblems writes, on cmd's stderr, one warning per vnet ID that
+// a listed lab shares with another lab, then the detailed error of every lab
+// lab list left out.
+func writeListLabProblems(cmd *cobra.Command, set *config.LabSet) {
+	if labVerbClassOf(cmd).toleratesSharedVnetID() {
+		writeSharedVnetIDWarnings(cmd.ErrOrStderr(), collidingLabCollisions(set))
+		writeLabConfigErrors(cmd.ErrOrStderr(), set)
+		return
+	}
+	for _, labErr := range set.SortedErrors() {
+		_, _ = fmt.Fprintln(cmd.ErrOrStderr(), labErr.Error())
 	}
 }
 

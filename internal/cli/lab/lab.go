@@ -85,6 +85,7 @@ func Group(_ *cli.Deps) *cobra.Command {
 		newHostnetCmd(),
 		newCephCmd(),
 	)
+	declareLabVerbs(cmd)
 
 	return cmd
 }
