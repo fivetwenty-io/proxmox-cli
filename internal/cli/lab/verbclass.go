@@ -177,6 +177,19 @@ func labVerbNotes(cmd *cobra.Command) io.Writer {
 	return cmd.ErrOrStderr()
 }
 
+// flushLabVerbNotes writes the notes collected so far through labVerbNotes to
+// the command's stderr now, and clears them so the deferred copy does not
+// print them again. A verb that prompts calls it first, so the operator
+// reads the notes before answering.
+func flushLabVerbNotes(cmd *cobra.Command) {
+	if ctx := cmd.Context(); ctx != nil {
+		if buf, ok := ctx.Value(labVerbNotesKey{}).(*bytes.Buffer); ok {
+			_, _ = io.Copy(cmd.ErrOrStderr(), buf)
+			buf.Reset()
+		}
+	}
+}
+
 // writeSharedVnetIDWarning writes one stderr warning for collision c: the
 // labs that share the vnet ID, the ID, what pmx refuses until it is fixed,
 // and the fix.
@@ -194,6 +207,17 @@ func writeSharedVnetIDWarning(w io.Writer, c config.VnetIDCollision) {
 			break
 		}
 	}
+
+	// A use that names an ID other than the one pmx derives from the lab's
+	// name, or that sits in network.vnets[], is already set by hand, so the
+	// fix is to change it. When every use is the derived ID, the fix is to
+	// give a lab an explicit one.
+	fix := "set an explicit"
+	if slices.ContainsFunc(c.Uses, usesSetByHand) {
+		fix = "change"
+	}
+
+	// Count uses, not labs: a lab that names the ID twice counts twice.
 	which := "one of them"
 	if len(c.Uses) > 2 {
 		which = "all but one of them"
@@ -213,17 +237,6 @@ func usesSetByHand(use config.VnetIDUse) bool {
 
 // writeSharedVnetIDWarnings writes writeSharedVnetIDWarning for each
 // collision, once per vnet ID.
-
-	// A use that names an ID other than the one pmx derives from the lab's
-	// name, or that sits in network.vnets[], is already set by hand, so the
-	// fix is to change it. When every use is the derived ID, the fix is to
-	// give a lab an explicit one.
-	fix := "set an explicit"
-	if slices.ContainsFunc(c.Uses, usesSetByHand) {
-		fix = "change"
-	}
-
-	// Count uses, not labs: a lab that names the ID twice counts twice.
 func writeSharedVnetIDWarnings(w io.Writer, collisions []config.VnetIDCollision) {
 	seen := make(map[string]bool, len(collisions))
 	for _, c := range collisions {

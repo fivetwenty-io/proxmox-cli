@@ -523,6 +523,51 @@ func TestDestroy_SharedVnetID_DestroysButKeepsTheVnet(t *testing.T) {
 		`be removed by hand while lab "pvecpi-az3" uses that ID`)
 }
 
+func TestDestroy_SharedVnetID_PromptsAfterTheWarningAndNoteAndPrintsThemOnce(t *testing.T) {
+	for _, tc := range []struct {
+		answer    string
+		wantCalls []string
+	}{
+		{"y\n", []string{"DeleteVM", "DeletePool", "DeleteStorage"}},
+		{"n\n", nil},
+	} {
+		t.Run(strings.TrimSpace(tc.answer), func(t *testing.T) {
+			path := writeConfig(t, &config.Config{Labs: collidingLabs()})
+			f, ac := destroyFakeClient(t)
+			var calls []string
+			destroyOneVMFixture(t, f, "pvecpi-az2", &calls)
+			cmd := destroyVerbCmd(t, path, ac)
+			cmd.SetIn(strings.NewReader(tc.answer))
+
+			_, stderr, err := destroyRun(t, cmd, "pvecpi-az2", "--purge")
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantCalls, calls)
+
+			out := stderr.String()
+			prompt := strings.Index(out, `Destroy lab "pvecpi-az2"`)
+			require.GreaterOrEqual(t, prompt, 0, out)
+			assert.Equal(t, 1, strings.Count(out, "warning: labs"), out)
+			assert.Equal(t, 1, strings.Count(out, "note: vnet"), out)
+			assert.Less(t, strings.Index(out, "warning: labs"), prompt, out)
+			assert.Less(t, strings.Index(out, "note: vnet"), prompt, out)
+			assert.True(t, strings.HasSuffix(out, "[y/N]: "), "nothing follows the prompt: %q", out)
+		})
+	}
+}
+
+func TestDestroy_SharedVnetID_YesPrintsTheWarningAndNoteOnceAndNoPrompt(t *testing.T) {
+	path := writeConfig(t, &config.Config{Labs: collidingLabs()})
+	f, ac := destroyFakeClient(t)
+	var calls []string
+	destroyOneVMFixture(t, f, "pvecpi-az2", &calls)
+
+	_, stderr, err := destroyRun(t, destroyVerbCmd(t, path, ac), "pvecpi-az2", "--yes", "--purge")
+	require.NoError(t, err)
+	assert.Equal(t, 1, strings.Count(stderr.String(), "warning: labs"))
+	assert.Equal(t, 1, strings.Count(stderr.String(), "note: vnet"))
+	assert.NotContains(t, stderr.String(), "[y/N]")
+}
+
 func TestDestroy_SharedVnetID_DryRunNotesTheKeptVnet(t *testing.T) {
 	path := writeConfig(t, &config.Config{Labs: collidingLabs()})
 	f, ac := destroyFakeClient(t)

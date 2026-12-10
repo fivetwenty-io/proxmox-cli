@@ -205,6 +205,7 @@ func newDestroyCmd() *cobra.Command {
 					// is the only mutation left, and it is gated the same way
 					// a VM teardown is.
 					if plan := planLabContextCleanup(deps, name); plan.removesContext() && !yes {
+						flushLabVerbNotes(cmd)
 						ok, err := confirmYesNo(cmd, fmt.Sprintf("Clean up lab %q (%s)?", name, plan.describe(true)))
 						if err != nil {
 							return err
@@ -241,6 +242,9 @@ func newDestroyCmd() *cobra.Command {
 			}
 
 			if !yes {
+				// The shared-vnet warning and the kept-vnet note bear on the
+				// answer, so they print before the prompt, not after the run.
+				flushLabVerbNotes(cmd)
 				ok, err := confirmYesNo(cmd, fmt.Sprintf("Destroy lab %q (%s%s)?",
 					name, summary, destroyContextCleanupPreview(deps, keepContext, name)))
 				if err != nil {
