@@ -1307,7 +1307,7 @@ lab schema.
 
 A misconfigured lab usually breaks only itself. `pmx lab list` shows every healthy lab, then prints each broken lab's error on stderr with the file it came from and every issue on its own line, and it still exits 0. A verb that targets a broken lab prints that lab's error and exits non-zero, while verbs on other labs keep working. That holds for an inline lab in `config.yml` too, where a value that does not fit the lab schema becomes that lab's error, with its line and column, and the rest of the file still loads.
 
-There are a few exceptions. Two labs that share a vnet ID, or two definitions of the same lab name, put every lab involved in error, not just one of them. And while any lab entry cannot be parsed at all, pmx cannot see which vnets and NFS exports that lab uses, so some verbs on healthy labs refuse rather than risk changing what it owns. `pmx lab create`, `pmx lab net apply`, and `pmx lab scale` refuse to touch a live vnet that does not match the lab's own zone, tag, alias, and subnet. The NFS verbs never remove an entry from an export's rw ACL, `pmx lab nfs attach` refuses to rewrite an ACL it cannot read, and an export owner's `pmx lab nfs detach` warns you not to destroy the export until each entry is fixed. See `man 5 pmx-config` for the details.
+There are a few exceptions. Two definitions of the same lab name put every definition in error, not just one of them. Two labs that share a vnet ID are both in error too, but when that is a lab's only problem, the verbs that leave the network alone still work on it. `pmx lab list`, `pmx lab status`, `pmx lab config show`, `pmx lab start`, `pmx lab stop`, and `pmx lab destroy` act as usual and then print a warning on stderr that names both labs, the shared ID, and the fix, which is an explicit `network.vnet_id` on one of them. Every verb that creates or changes the lab's network, such as `pmx lab create`, `pmx lab net apply`, `pmx lab scale`, and `pmx lab nfs attach`, refuses until the IDs differ. And while any lab entry cannot be parsed at all, pmx cannot see which vnets and NFS exports that lab uses, so some verbs on healthy labs refuse rather than risk changing what it owns. `pmx lab create`, `pmx lab net apply`, and `pmx lab scale` refuse to touch a live vnet that does not match the lab's own zone, tag, alias, and subnet. The NFS verbs never remove an entry from an export's rw ACL, `pmx lab nfs attach` refuses to rewrite an ACL it cannot read, and an export owner's `pmx lab nfs detach` warns you not to destroy the export until each entry is fixed. See `man 5 pmx-config` for the details.
 
 A lab can also be a multi-node nested PVE cluster: `topology.nodes` (1-5),
 `topology.qdevice` (`auto`/`never`), and per-node `topology.node_overrides`
@@ -1365,7 +1365,9 @@ pmx lab quota set wayne --refquota-gb 600
 # (<pool>/labs/<lab>), one of the things --purge alone leaves behind. The
 # SDN vnet and subnet definitions survive every combination of these flags
 # too: `pmx lab destroy` never touches them; SDN teardown stays with the
-# host scripts. Without either flag, only the VM is stopped and deleted.
+# host scripts. When another lab shares the vnet ID, or a lab entry cannot
+# be parsed, destroy notes on stderr that the vnet must stay in place.
+# Without either flag, only the VM is stopped and deleted.
 pmx lab destroy wayne --yes
 pmx lab destroy ceph --yes --purge --purge-dataset
 ```

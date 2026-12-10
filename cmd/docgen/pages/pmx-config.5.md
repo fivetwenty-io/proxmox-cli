@@ -567,22 +567,11 @@ accepting a hollow definition:
   error naming the file and the offending key, rather than being dropped
   silently.
 
-Almost every configuration error belongs to one lab, so one broken lab
-never stops a command from working on another. A file that cannot be parsed
-takes its lab name from its **name** key when that can still be read, and
-from the file's basename otherwise. An inline **labs:** entry whose value
-does not fit the lab schema (**topology.nodes: abc**, for example) is that
-lab's error, with its line and column in config.yml, and the rest of
-config.yml still loads. Inline entries are still decoded permissively, so
-an unknown key inside one is ignored as before, and saving the
-configuration writes a broken entry back with the same values. A duplicate name puts
-that name in error. A vnet ID that two labs share puts every lab involved
-in error, including every definition of a duplicated name, and a lab that
-fails validation (an out-of-range node count, for example) is in error on
-its own. **pmx lab list** shows the healthy labs, then prints each
-misconfigured lab's error on stderr, naming the lab, where it is defined,
-and every issue on its own line, and it still exits 0. A verb that names a
-misconfigured lab prints that lab's error and exits non-zero.
+Almost every configuration error belongs to one lab, so one broken lab never stops a command from working on another. A file that cannot be parsed takes its lab name from its **name** key when that can still be read, and from the file's basename otherwise. An inline **labs:** entry whose value does not fit the lab schema (**topology.nodes: abc**, for example) is that lab's error, with its line and column in config.yml, and the rest of config.yml still loads. Inline entries are still decoded permissively, so an unknown key inside one is ignored as before, and saving the configuration writes a broken entry back with the same values. A duplicate name puts that name in error. A vnet ID that two labs share puts every lab involved in error, including every definition of a duplicated name, and a lab that fails validation (an out-of-range node count, for example) is in error on its own. **pmx lab list** shows the healthy labs, then prints each misconfigured lab's error on stderr, naming the lab, where it is defined, and every issue on its own line, and it still exits 0. A verb that names a misconfigured lab prints that lab's error and exits non-zero.
+
+A lab whose only problem is a vnet ID it shares with another lab is handled more gently, because the clash matters only to verbs that touch the network. Verbs that only read, such as **pmx lab list**, **pmx lab status**, and **pmx lab config show**, and verbs that change only the lab's own VMs and per-lab resources, such as **pmx lab start**, **pmx lab stop**, **pmx lab destroy**, **pmx lab access grant**, and **pmx lab quota set**, still work on it. After the command's own output, each of them prints a warning on stderr that names the labs sharing the ID, the ID itself, and the fix, which is an explicit **network.vnet_id** on one of them. **pmx lab list** shows such a lab in its normal row, and the table, JSON, and YAML output keep their usual shape. Every verb that creates or changes SDN vnets, subnets, NFS exports, or export ACLs still refuses with the detailed error. That covers **pmx lab create**, **pmx lab net apply**, **pmx lab scale**, and **pmx lab nfs attach**, among others. So do the verbs that reach the lab's guests over their management addresses or through the nested cluster's API, such as **pmx lab cluster init** and **pmx lab ceph install**, since those addresses sit behind the shared vnet. A lab with a shared vnet ID and any other problem stays fully misconfigured, and a duplicated lab name keeps the handling described above.
+
+**pmx lab destroy** never removes a lab's SDN vnet or its subnets. When it destroys a lab that shares its vnet ID with another lab, it prints a note on stderr naming that lab and saying the vnet stays in place and must not be removed by hand while the other lab uses it. While any lab entry cannot be parsed, it prints a similar note that names each such entry, since that lab may use the same vnet ID. A destroy run after the clash is fixed prints neither note. Removing the vnet itself stays with the host scripts.
 
 Checks that span labs, such as the vnet ID collision check, NFS export membership, and the **pmx lab create** capacity gate, still count every lab that parsed, valid or not. The capacity gate counts a misconfigured lab at no more than the largest supported node count. A lab that could not be parsed at all is left out of those checks, with a note on stderr after the command's own output. **pmx lab config add** proceeds with that note.
 
@@ -643,9 +632,11 @@ those are documented on **pmx-lab-config-add(1)**, not repeated here.
   format is enforced by **pmx lab config add**, not by the loader itself,
   so a hand-edited file with an invalid ID is only caught when a lab verb
   that provisions SDN state runs. PVE vnet IDs are unique cluster-wide, so
-  the loader refuses a config where the same ID appears twice, whether as
+  the loader reports every lab where the same ID appears twice, whether as
   two labs' **network.vnet_id** values, as a **network.vnets[].id**, or
-  within one lab.
+  within one lab. When labs share an ID and have no other problem, read and
+  VM lifecycle verbs still work on them with a warning, and every verb that
+  changes their network refuses until each has its own ID.
 
 **network.vnet_alias**
 : Human-readable label for the vnet.
