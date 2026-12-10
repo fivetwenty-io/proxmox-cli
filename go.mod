@@ -1,6 +1,6 @@
 module github.com/fivetwenty-io/proxmox-cli
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/cpuguy83/go-md2man/v2 v2.0.7
