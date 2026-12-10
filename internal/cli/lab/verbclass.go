@@ -195,18 +195,35 @@ func writeSharedVnetIDWarning(w io.Writer, c config.VnetIDCollision) {
 		}
 	}
 	which := "one of them"
-	if len(labs) > 2 {
+	if len(c.Uses) > 2 {
 		which = "all but one of them"
 	}
 
 	_, _ = fmt.Fprintf(w,
 		"warning: labs %s share vnet ID %q, so pmx refuses every lab verb that creates or changes their "+
-			"network until each has its own vnet ID; set an explicit %s on %s\n",
-		joinOxford(quoted), c.ID, key, which)
+			"network until each has its own vnet ID; %s %s on %s\n",
+		joinOxford(quoted), c.ID, fix, key, which)
+}
+
+// usesSetByHand reports whether use names its vnet ID in the lab's own
+// configuration, rather than taking the ID pmx derives from the lab's name.
+func usesSetByHand(use config.VnetIDUse) bool {
+	return use.Position != "network.vnet_id" || use.ID != config.DeriveVnetID(use.Lab)
 }
 
 // writeSharedVnetIDWarnings writes writeSharedVnetIDWarning for each
 // collision, once per vnet ID.
+
+	// A use that names an ID other than the one pmx derives from the lab's
+	// name, or that sits in network.vnets[], is already set by hand, so the
+	// fix is to change it. When every use is the derived ID, the fix is to
+	// give a lab an explicit one.
+	fix := "set an explicit"
+	if slices.ContainsFunc(c.Uses, usesSetByHand) {
+		fix = "change"
+	}
+
+	// Count uses, not labs: a lab that names the ID twice counts twice.
 func writeSharedVnetIDWarnings(w io.Writer, collisions []config.VnetIDCollision) {
 	seen := make(map[string]bool, len(collisions))
 	for _, c := range collisions {

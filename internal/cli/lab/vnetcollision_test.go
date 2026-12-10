@@ -218,6 +218,64 @@ func TestResolveLab_NotFound_OnlyCollidingLabsAndNoOthers(t *testing.T) {
 	assert.EqualError(t, err, `lab "missing" not found; available: pvecpi-az2, pvecpi-az3`)
 }
 
+// --- the warning's fix text ---------------------------------------------------
+
+func TestWriteSharedVnetIDWarning_ExplicitVnetIDSaysChange(t *testing.T) {
+	var b bytes.Buffer
+	writeSharedVnetIDWarning(&b, config.VnetIDCollision{ID: "shared", Uses: []config.VnetIDUse{
+		{Lab: "alpha", ID: "shared", Position: "network.vnet_id"},
+		{Lab: "beta", ID: "shared", Position: "network.vnet_id"},
+	}})
+	assert.Equal(t, `warning: labs "alpha" and "beta" share vnet ID "shared", so pmx refuses every lab verb that `+
+		`creates or changes their network until each has its own vnet ID; change network.vnet_id on one of them`+"\n",
+		b.String())
+	assert.NotContains(t, b.String(), "set an explicit")
+}
+
+func TestWriteSharedVnetIDWarning_DerivedVnetIDsSayToSetAnExplicitOne(t *testing.T) {
+	derived := config.DeriveVnetID("pvecpi-az2")
+	var b bytes.Buffer
+	writeSharedVnetIDWarning(&b, config.VnetIDCollision{ID: derived, Uses: []config.VnetIDUse{
+		{Lab: "pvecpi-az2", ID: derived, Position: "network.vnet_id"},
+		{Lab: "pvecpi-az3", ID: derived, Position: "network.vnet_id"},
+	}})
+	assert.Contains(t, b.String(), "set an explicit network.vnet_id on one of them")
+}
+
+func TestWriteSharedVnetIDWarning_MoreThanTwoUsesSayAllButOne(t *testing.T) {
+	t.Run("three labs", func(t *testing.T) {
+		var b bytes.Buffer
+		writeSharedVnetIDWarning(&b, config.VnetIDCollision{ID: "shared", Uses: []config.VnetIDUse{
+			{Lab: "alpha", ID: "shared", Position: "network.vnet_id"},
+			{Lab: "beta", ID: "shared", Position: "network.vnet_id"},
+			{Lab: "gamma", ID: "shared", Position: "network.vnet_id"},
+		}})
+		assert.Contains(t, b.String(), "change network.vnet_id on all but one of them")
+	})
+
+	t.Run("two labs where one names the ID twice", func(t *testing.T) {
+		var b bytes.Buffer
+		writeSharedVnetIDWarning(&b, config.VnetIDCollision{ID: "shared", Uses: []config.VnetIDUse{
+			{Lab: "alpha", ID: "shared", Position: "network.vnet_id"},
+			{Lab: "alpha", ID: "shared", Position: "network.vnets[0].id"},
+			{Lab: "beta", ID: "shared", Position: "network.vnet_id"},
+		}})
+		assert.Contains(t, b.String(), "all but one of them")
+		assert.Contains(t, b.String(), "change network.vnet_id or network.vnets[].id on")
+	})
+
+	t.Run("derived IDs across three labs", func(t *testing.T) {
+		derived := config.DeriveVnetID("pvecpi-az1")
+		var b bytes.Buffer
+		writeSharedVnetIDWarning(&b, config.VnetIDCollision{ID: derived, Uses: []config.VnetIDUse{
+			{Lab: "pvecpi-az1", ID: derived, Position: "network.vnet_id"},
+			{Lab: "pvecpi-az2", ID: derived, Position: "network.vnet_id"},
+			{Lab: "pvecpi-az3", ID: derived, Position: "network.vnet_id"},
+		}})
+		assert.Contains(t, b.String(), "set an explicit network.vnet_id on all but one of them")
+	})
+}
+
 // --- verbs that leave the network alone -----------------------------------------
 
 func TestList_SharedVnetID_ShowsBothLabsAndWarnsAfterOutput(t *testing.T) {
