@@ -423,16 +423,35 @@ func scriptPIDs(program string) ([]int, error) {
 	return pids, nil
 }
 
-// killScriptProcesses kills every live process running the script.
-func killScriptProcesses(program string) {
-	pids, err := scriptPIDs(program)
-	if err != nil {
-		return
-	}
+// scriptKillBound caps how long killScriptProcesses waits for the script's
+// processes to die after it signals them.
+const scriptKillBound = 10 * time.Second
 
-	for _, pid := range pids {
-		if p, ferr := os.FindProcess(pid); ferr == nil {
-			_ = p.Kill()
+// killScriptProcesses kills every live process running the script and waits,
+// up to scriptKillBound, until none is left. A kill is only a signal, so a
+// script that is still starting up on a loaded machine can go on writing its
+// argv or pid file into the test's temporary directory after the signal is
+// sent. Returning before it is gone would let t.TempDir's cleanup, which
+// runs next, race those writes and fail with "directory not empty".
+func killScriptProcesses(program string) {
+	deadline := time.Now().Add(scriptKillBound)
+
+	for {
+		pids, err := scriptPIDs(program)
+		if err != nil || len(pids) == 0 {
+			return
 		}
+
+		for _, pid := range pids {
+			if p, ferr := os.FindProcess(pid); ferr == nil {
+				_ = p.Kill()
+			}
+		}
+
+		if time.Now().After(deadline) {
+			return
+		}
+
+		time.Sleep(20 * time.Millisecond)
 	}
 }
