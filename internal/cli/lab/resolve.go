@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"regexp"
 	"sort"
@@ -104,7 +105,7 @@ func labForVerb(cmd *cobra.Command, set *config.LabSet, name string) (*config.La
 		}
 		return lab, nil
 	}
-	return labFromSet(set, name)
+	return labFromSet(set, name, labVerbClassOf(cmd).toleratesSharedVnetID())
 }
 
 // deferredNotes returns a writer that collects stderr notes, and a func that
@@ -140,16 +141,25 @@ func resolveLabSet(cmd *cobra.Command) (*config.LabSet, error) {
 // labFromSet returns the valid lab named name from set. A misconfigured
 // name returns its *config.LabConfigError unwrapped, so the detailed,
 // multi-line description reaches stderr as is. An unknown name lists the
-// valid names and, separately, the misconfigured ones.
-func labFromSet(set *config.LabSet, name string) (*config.Lab, error) {
+// valid names and, separately, the misconfigured ones. When tolerant is true
+// (the verb's class tolerates a shared vnet ID), the labs in set.Colliding
+// count as available rather than misconfigured, since the verb can act on
+// them.
+func labFromSet(set *config.LabSet, name string, tolerant bool) (*config.Lab, error) {
 	if labErr, bad := set.Errors[name]; bad {
 		return nil, labErr
 	}
 
 	lab, ok := set.Valid[name]
 	if !ok {
-		msg := fmt.Sprintf("lab %q not found; available: %s", name, availableLabNames(set.Valid))
-		if bad := misconfiguredLabNames(set); bad != "" {
+		available := set.Valid
+		if tolerant && len(set.Colliding) > 0 {
+			available = make(map[string]*config.Lab, len(set.Valid)+len(set.Colliding))
+			maps.Copy(available, set.Valid)
+			maps.Copy(available, set.Colliding)
+		}
+		msg := fmt.Sprintf("lab %q not found; available: %s", name, availableLabNames(available))
+		if bad := misconfiguredLabNames(set, tolerant); bad != "" {
 			msg += fmt.Sprintf("; misconfigured, and not usable until fixed: %s "+
 				"(run `pmx lab list` to see each error)", bad)
 		}
@@ -170,12 +180,15 @@ func labFromSet(set *config.LabSet, name string) (*config.Lab, error) {
 }
 
 // misconfiguredLabNames returns the sorted, comma-joined names of every lab
-// in error in set, or "" when there are none.
-func misconfiguredLabNames(set *config.LabSet) string {
-	errs := set.SortedErrors()
-	names := make([]string, len(errs))
-	for i, e := range errs {
-		names[i] = e.Name
+// in error in set, or "" when there are none. When skipColliding is true, a
+// lab in set.Colliding is left out.
+func misconfiguredLabNames(set *config.LabSet, skipColliding bool) string {
+	var names []string
+	for _, e := range set.SortedErrors() {
+		if _, colliding := set.Colliding[e.Name]; skipColliding && colliding {
+			continue
+		}
+		names = append(names, e.Name)
 	}
 	return strings.Join(names, ", ")
 }

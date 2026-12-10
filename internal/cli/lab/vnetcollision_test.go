@@ -169,6 +169,55 @@ func TestResolveLab_SharedVnetID_UndeclaredCommandRefuses(t *testing.T) {
 	assert.ErrorContains(t, err, `lab "pvecpi-az2" network.vnet_id and lab "pvecpi-az3" network.vnet_id`)
 }
 
+// --- the "not found" listing -----------------------------------------------------
+
+func notFoundCollisionConfig(t *testing.T) string {
+	t.Helper()
+	labs := collidingLabs()
+	labs["alpha"] = cleanLab("alpha")
+	labs["beta"] = badTopologyLab("beta")
+	return writeConfig(t, &config.Config{Labs: labs})
+}
+
+func TestResolveLab_NotFound_ListsCollidingLabsAsAvailableForTolerantVerbs(t *testing.T) {
+	path := notFoundCollisionConfig(t)
+
+	for _, verb := range []string{"status", "stop"} {
+		t.Run(verb, func(t *testing.T) {
+			cmd := labVerbCmd(t, verb)
+			cmd.SetContext(newCmdWithDeps(t, path).Context())
+
+			_, err := resolveLab(cmd, "missing")
+			require.Error(t, err)
+			assert.ErrorContains(t, err, `lab "missing" not found; available: alpha, pvecpi-az2, pvecpi-az3; `+
+				`misconfigured, and not usable until fixed: beta (`)
+			assert.NotContains(t, err.Error(), "fixed: beta, ")
+			assert.NotContains(t, err.Error(), "fixed: pvecpi")
+		})
+	}
+}
+
+func TestResolveLab_NotFound_KeepsCollidingLabsMisconfiguredForNetworkVerbs(t *testing.T) {
+	path := notFoundCollisionConfig(t)
+	cmd := labVerbCmd(t, "net", "apply")
+	cmd.SetContext(newCmdWithDeps(t, path).Context())
+
+	_, err := resolveLab(cmd, "missing")
+	require.Error(t, err)
+	assert.ErrorContains(t, err, `lab "missing" not found; available: alpha; `+
+		`misconfigured, and not usable until fixed: beta, pvecpi-az2, pvecpi-az3 (`)
+}
+
+func TestResolveLab_NotFound_OnlyCollidingLabsAndNoOthers(t *testing.T) {
+	path := writeConfig(t, &config.Config{Labs: collidingLabs()})
+	cmd := labVerbCmd(t, "status")
+	cmd.SetContext(newCmdWithDeps(t, path).Context())
+
+	_, err := resolveLab(cmd, "missing")
+	require.Error(t, err)
+	assert.EqualError(t, err, `lab "missing" not found; available: pvecpi-az2, pvecpi-az3`)
+}
+
 // --- verbs that leave the network alone -----------------------------------------
 
 func TestList_SharedVnetID_ShowsBothLabsAndWarnsAfterOutput(t *testing.T) {
