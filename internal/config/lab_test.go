@@ -39,7 +39,7 @@ access: {realm: pve, pool: lab-krutten, role: PMXAdmin}
 `
 
 // TestLabNetwork_AbsentNewKeys_StrictParseUnaffected pins the backward-
-// compat rule the multi-node lab plan §1 promises: a lab file that predates
+// compat rule the multi-node lab schema promises: a lab file that predates
 // Vnets/HostNICs/NestedNetwork parses byte-for-byte the same under the
 // same yaml.Strict() decode loadLabFile uses, with every new field at its
 // nil/zero value — not a hollow struct, not a decode error, not a spurious
@@ -71,8 +71,7 @@ func TestLabNetwork_AbsentNewKeys_StrictParseUnaffected(t *testing.T) {
 	assert.Empty(t, config.ValidateNestedNetwork(lab.Name, lab.Network.NestedNetwork))
 }
 
-// --- full schema round trip: pve-cpi (az1) example from the multi-node ---
-// --- lab plan §1 -----------------------------------------------------------
+// --- full schema round trip: pve-cpi (az1) example ---
 
 // pveCPIAz1LabYAML is the exact az1 example from the multi-node lab plan
 // §1 (block-style vnets/host_nics/nested_network), the already-live
@@ -129,7 +128,7 @@ topology: {nodes: 3, qdevice: never}
 `
 
 // TestLabNetwork_FullSchema_PVECPIAz1_RoundTrip parses the exact az1
-// example from the multi-node lab plan §1 and asserts every new field
+// example from the multi-node lab schema and asserts every new field
 // decodes to the expected value, under the same strict decode loadLabFile
 // uses.
 func TestLabNetwork_FullSchema_PVECPIAz1_RoundTrip(t *testing.T) {
@@ -235,7 +234,7 @@ topology: {nodes: 3, qdevice: never}
 `
 
 // TestLabNetwork_FullSchema_PVECPIAz2_RoundTrip covers the second lab
-// entry's shape (D-02: "2 clusters" = 2 Lab entries, not a new schema
+// entry's shape ("2 clusters" = 2 Lab entries, not a new schema
 // list) — same struct tags, independent vnet/tag/CIDR identifiers, and the
 // identical 4 client-VLAN vnets (R7 client parity: az1/az2 share subnets).
 func TestLabNetwork_FullSchema_PVECPIAz2_RoundTrip(t *testing.T) {
@@ -268,7 +267,7 @@ func TestLabNetwork_FullSchema_PVECPIAz2_RoundTrip(t *testing.T) {
 
 // --- ValidateNestedNetwork ---------------------------------------------
 
-// validBonds returns the spec's 3-bond, D-04-compliant nested topology,
+// validBonds returns the spec's 3-bond, active-backup nested topology,
 // reused as a base by several ValidateNestedNetwork test cases below.
 func validBonds() []config.LabNestedBond {
 	return []config.LabNestedBond{
@@ -296,8 +295,8 @@ func TestValidateNestedNetwork_FullyValidTopology_NoIssues(t *testing.T) {
 	assert.Empty(t, config.ValidateNestedNetwork("pve-cpi", nn))
 }
 
-// TestValidateNestedNetwork_8023ad_IsWarningNotError is the acceptance case
-// team-lead called out explicitly: D-04 says active-backup is the only mode
+// TestValidateNestedNetwork_8023ad_IsWarningNotError is the acceptance case:
+// active-backup is the only mode
 // that actually aggregates when nested, but an operator authoring 802.3ad
 // for syntax parity must get a warning-class issue string, not a hard
 // validation failure that blocks the config outright.
@@ -311,7 +310,7 @@ func TestValidateNestedNetwork_8023ad_IsWarningNotError(t *testing.T) {
 	require.Len(t, issues, 1)
 	assert.Contains(t, issues[0], "warning: ")
 	assert.Contains(t, issues[0], `mode "802.3ad"`)
-	assert.Contains(t, issues[0], "D-04")
+	assert.Contains(t, issues[0], "non-functional when nested")
 }
 
 func TestValidateNestedNetwork_InvalidMode_IsHardError(t *testing.T) {

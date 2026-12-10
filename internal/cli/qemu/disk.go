@@ -125,7 +125,7 @@ func newDiskAddCmd() *cobra.Command {
 				return err
 			}
 			// discard=on and ssd=1 take effect only after a full power-off and
-			// power-on, not a reboot (ceph-lab-plan §5): a reboot preserves the
+			// power-on, not a reboot: a reboot preserves the
 			// guest's already-loaded view of hotplugged/reconfigured devices,
 			// so already-booted VMs need the cold cycle to see the change.
 			if strings.Contains(options, "discard") || strings.Contains(options, "ssd") {

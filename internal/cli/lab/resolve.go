@@ -332,7 +332,7 @@ func labPoolID(lab *config.Lab) string {
 const maxLabNodeIndex = config.MaxTopologyNodes - 1
 
 // labNodeVMName returns the VM name for node index i (0-based, 0..4) of a
-// lab named name: "lab-<name>-<i>" (multi-node lab plan §3.2). i is not
+// lab named name: "lab-<name>-<i>". i is not
 // range-checked here — callers loop i over 0..config.EffectiveTopologyNodes(...)-1,
 // which is already bounded to [0, maxLabNodeIndex] by ValidateTopology at
 // config-load time.
@@ -341,7 +341,7 @@ func labNodeVMName(name string, i int) string {
 }
 
 // labQdeviceVMName returns the QDevice tie-breaker VM name for a lab named
-// name: "lab-<name>-q" (multi-node lab plan §3.2).
+// name: "lab-<name>-q".
 func labQdeviceVMName(name string) string {
 	return fmt.Sprintf("lab-%s-q", name)
 }
@@ -350,7 +350,7 @@ func labQdeviceVMName(name string) string {
 // named name: "lab-<name>", with no node-index suffix. lifecycle.go's
 // findLabVMs treats a live VM with this exact name, found in the lab's pool,
 // as node 0 for back-compat with labs created before topology.nodes existed
-// (multi-node lab plan §3.2, decision D3's safety-net case).
+// .
 func legacyLabVMName(name string) string {
 	return fmt.Sprintf("lab-%s", name)
 }
@@ -372,7 +372,7 @@ func labNodeMgmtIP(n config.LabNetwork, i int) (string, error) {
 }
 
 // labQdeviceMgmtIP returns the QDevice VM's management IP address: the lab's
-// mgmt /24 base plus ".15" (multi-node lab plan §3.3).
+// mgmt /24 base plus ".15".
 func labQdeviceMgmtIP(n config.LabNetwork) (string, error) {
 	cidr, err := labMgmtCIDR(n)
 	if err != nil {
@@ -476,7 +476,7 @@ func labVnetOffsetIP(cidr string, offset int) (string, error) {
 // vnet subnet cidr: the network address plus 10+i (".10"-".14" for i in
 // 0..4) — the same offset rule labNodeMgmtIP has always applied to a lab's
 // mgmt subnet, generalized here to any LabVnet.CIDR (e.g. a storage vnet's
-// own per-node addressing, multi-AZ topology plan §2/§4). i must be in [0,
+// own per-node addressing). i must be in [0,
 // maxLabNodeIndex]; any other value is a caller error, not a config error,
 // mirroring labNodeMgmtIP's own contract.
 func labVnetNodeIP(cidr string, i int) (string, error) {

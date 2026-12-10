@@ -249,7 +249,7 @@ func TestValidateConfigAddLab_NestedNetworkHardError_Refuses(t *testing.T) {
 }
 
 // TestValidateConfigAddLab_NestedNetworkWarningOnly_DoesNotRefuse confirms
-// a warning-class nested_network issue (D-04's 802.3ad non-functionality
+// a warning-class nested_network issue (the 802.3ad non-functionality
 // note) does not block the write — only hard errors do.
 func TestValidateConfigAddLab_NestedNetworkWarningOnly_DoesNotRefuse(t *testing.T) {
 	lab := configSchemaDefaultLab("nestwarn")

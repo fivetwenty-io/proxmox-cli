@@ -237,7 +237,7 @@ func runHostnetApply(cmd *cobra.Command, name string, dryRun bool) error {
 // node 0's hostname is ever actually read back from the nested node itself
 // (labFetchHostname, labcontext.go, during `pmx lab context sync`) — the FQDN
 // pattern that hostname is derived from (`lab-{member}-{node_index}.{member}
-// .lab.fivetwenty.io`, per the multi-AZ topology plan §8.1) applies the exact
+// .lab.fivetwenty.io`) applies the exact
 // same "lab-<name>-<i>" shape to every node index, so this is the correct
 // convention to derive node 1..N-1's own PVE node name from, absent a
 // per-node hostname-fetch API this package does not otherwise have reason to

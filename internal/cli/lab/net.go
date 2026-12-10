@@ -19,8 +19,7 @@ import (
 )
 
 // labZoneName returns the SDN zone a lab's vnet lives in: net.EffectiveZoneName(),
-// which defaults to "labs" (the deployed outer Simple zone, decision D4 of
-// the multi-node lab plan) when the lab's config leaves network.zone_name
+// which defaults to "labs" (the deployed outer Simple zone) when the lab's config leaves network.zone_name
 // unset. Every `pmx lab net apply`/`pmx lab create` invocation reconciles
 // against this per-lab-resolved zone name, superseding the platform's
 // historical hardcoded "labsvxlan" VXLAN zone constant.
@@ -507,7 +506,7 @@ func sdnVnetDesc(vnetID, zoneName string, tag int, tagAllowed bool) string {
 // non-empty, it then ensures that vnet's subnet exists with the given
 // gateway the same way (ensureLabSdnSubnetOn); an empty cidr skips the
 // subnet-ensure sub-step entirely — a pure L2 passthrough vnet, e.g. a
-// workload vnet with no subnet (multi-AZ topology plan §1/§2). An empty
+// workload vnet with no subnet. An empty
 // vnetID is a caller/config error, not silently skipped, since every vnet a
 // lab declares — primary or extra — must have an id.
 //

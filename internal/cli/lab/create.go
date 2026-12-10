@@ -39,7 +39,7 @@ import (
 const createSubnetType = "subnet"
 
 // qdeviceVCPU, qdeviceMemoryGB, and qdeviceDiskGB are the fixed QDevice VM
-// spec (multi-node lab plan §4.3, §6.4): a tiny witness VM, never resized by
+// spec: a tiny witness VM, never resized by
 // lab config, topology.node_overrides, or CLI sizing flags — those all
 // apply to node VMs only.
 const (
@@ -185,7 +185,7 @@ func newCreateCmd() *cobra.Command {
 		Long: "Create a lab, ensuring each piece of it in order and skipping anything " +
 			"already in place:\n\n" +
 			"  1. the lab's config-resolved SDN zone (zone \"labs\", type\n" +
-			"     \"simple\" by default, per decision D4)\n" +
+			"     \"simple\" by default)\n" +
 			"  2. the lab's own vnet and its subnets: IPv4, and (unless\n" +
 			"     `network.ipv6: false`) an IPv6 subnet from the lab's IPv6\n" +
 			"     block: network.cidr6 when set, else a stable ULA /48 derived\n" +
@@ -680,8 +680,7 @@ func createResolveCapacityDenominator(
 }
 
 // createCapacityGate is the pool-capacity check `pmx lab create` runs
-// before adding one more node/QDevice VM step to the plan (multi-node lab
-// plan §3.4). It reads the live pool via createResolveCapacityDenominator
+// before adding one more node/QDevice VM step to the plan. It reads the live pool via createResolveCapacityDenominator
 // for the lab's base pool (zfsBasePool(eff), e.g. "tank") and measures two
 // separate ratios against it (see the threshold constants for why they are
 // separate, and why only one of them refuses):
@@ -1454,8 +1453,8 @@ func buildCreatePlan(
 		})
 	}
 
-	// 3b. Additional outer SDN vnets/subnets (network.vnets[], multi-AZ
-	// topology plan §1/§2): one step per entry, ensured via net.go's
+	// 3b. Additional outer SDN vnets/subnets (network.vnets[]):
+	// one step per entry, ensured via net.go's
 	// vnet-agnostic ensureLabSdnVnetSubnet — the same helper `pmx lab net
 	// apply` uses to reconcile the primary vnet, so the two verbs can never
 	// provision an extra vnet with diverging Zone/Tag/Alias/CIDR/Gateway
@@ -1698,7 +1697,7 @@ func buildCreatePlan(
 
 	// 7. Capacity gate: before reserving any VMID for any node/QDevice
 	// target, check the aggregate lab refquota reservation against the
-	// shared pool's live size (multi-node lab plan §3.4). A refusal aborts
+	// shared pool's live size. A refusal aborts
 	// here; a warning is carried through to the rendered summary.
 	capNote, capErr := createCapacityGate(ctx, deps, eff, node, force, stderr)
 	if capErr != nil {
@@ -1856,8 +1855,7 @@ func planCreateTarget(
 	// every configured HostNICs entry from the start) and only when the lab
 	// actually configures HostNICs at all — the mechanism an
 	// already-installed lab (e.g. pve-cpi's 3 az1 nodes) needs to pick up
-	// newly-added net1..netN without a destroy/recreate (multi-AZ topology
-	// plan §2/§3). Runs during planning (a non-mutating live-config read),
+	// newly-added net1..netN without a destroy/recreate. Runs during planning (a non-mutating live-config read),
 	// even under --dry-run, so the preview reflects real drift; only the
 	// resulting UpdateQemuConfig call itself is deferred to apply time.
 	if vmExists && len(eff.Network.HostNICs) > 0 {
@@ -2088,7 +2086,7 @@ func createVM(
 
 // createQdeviceVM creates or clones a lab's QDevice tie-breaker VM once its
 // VMID has been resolved and peppi-guarded, at the fixed tiny spec
-// (qdeviceVCPU/qdeviceMemoryGB/qdeviceDiskGB — multi-node lab plan §4.3),
+// (qdeviceVCPU/qdeviceMemoryGB/qdeviceDiskGB),
 // never the lab's own node compute/storage sizing. Mirrors createVM's
 // create-vs-clone branching, but the QDevice is deliberately never resized
 // by lab config or CLI flags: it exists only to cast one corosync
@@ -2282,8 +2280,8 @@ func createHostNICDrift(net config.LabNetwork, live map[int]string) map[int]stri
 // drifted — appends exactly one step whose apply issues exactly one
 // UpdateQemuConfig call carrying every drifted/missing index at once. This
 // is the mechanism an already-installed lab (e.g. pve-cpi's 3 az1 nodes)
-// needs to pick up newly-added HostNICs entries without a destroy/recreate
-// (multi-AZ topology plan §2/§3). A fully-converged VM (every configured
+// needs to pick up newly-added HostNICs entries without a destroy/recreate.
+// A fully-converged VM (every configured
 // index already matches) appends no step at all, keeping create's STEP
 // table free of no-op rows for the common re-run case. Callers must only
 // invoke this when the target's VM already exists (vmExists) and

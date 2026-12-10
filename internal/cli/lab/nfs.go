@@ -15,9 +15,9 @@ import (
 )
 
 // nfsExportRoot is the ZFS/NFS export path root the shared NFS service
-// (lab repo scripts/60-nfs-service, ADR-0012, multi-node lab plan §8.4)
+// (lab repo scripts/60-nfs-service, ADR-0012)
 // serves from on sm-0: "tank/nfs" today, migrating in place to a dedicated
-// "nfs_pool" once new drives arrive (decision D1, amended) — that migration
+// "nfs_pool" once new drives arrive — that migration
 // re-runs `pmx lab nfs attach` against the new server/export path rather
 // than editing existing storage entries in place, per §8.4's documented
 // procedure, so this constant's value tracks the CURRENT server layout, not
@@ -25,7 +25,7 @@ import (
 const nfsExportRoot = "/tank/nfs"
 
 // The three fixed PVE storage IDs `pmx lab nfs attach` registers on a lab's
-// node 0 (multi-node lab plan §8.5): nfsImagesStorageID/nfsBackupStorageID
+// node 0: nfsImagesStorageID/nfsBackupStorageID
 // are lab-scoped (rw, hard-mounted); nfsSharedIsoStorageID is the one
 // cluster-wide, read-only ISO/template export shared by every lab.
 const (
@@ -44,7 +44,7 @@ type nfsAttachTarget struct {
 }
 
 // nfsAttachTargets returns the three fixed storage entries a lab needs
-// (multi-node lab plan §8.5): the images/backup exports (rw, vers=4.1,
+// : the images/backup exports (rw, vers=4.1,
 // hard-mounted — the PVE default, deliberately not "soft": a transient NFS
 // hiccup should stall the guest, not silently error its I/O), and the
 // shared, read-only ISO/template export (soft-mounted, the one deliberate
@@ -87,9 +87,9 @@ func nfsAttachTargets(exportOwnerName string) []nfsAttachTarget {
 }
 
 // nfsServerIP returns the NFS server address a lab's nodes mount against:
-// sm-0's gateway IP on the lab's own mgmt /24 (multi-node lab plan §8.3 —
-// per-lab gateway exposure, so every lab's ACL is scoped to its own
-// subnet). Prefers n.Mgmt.Gateway when set and a valid IP address (the
+// sm-0's gateway IP on the lab's own mgmt /24 (per-lab gateway exposure, so
+// every lab's ACL is scoped to its own subnet). Prefers n.Mgmt.Gateway when
+// set and a valid IP address (the
 // documented convention: gateway is always ".1") — validated via
 // net.ParseIP rather than trusted verbatim, since this value is
 // interpolated directly into a `pvesm add nfs --server <value>` remote

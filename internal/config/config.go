@@ -150,7 +150,7 @@ func EffectiveLogRetention(cfg *Config) int {
 
 // DefaultNFSReservedGB is the fallback ZFS quota (in GB) EffectiveNFSReservedGB
 // uses when ConfigStorage.NFSReservedGB is unset: 1024 (1T), the tank/nfs
-// dataset's hard quota (multi-node lab plan §10 decision D1, amended). This
+// dataset's hard quota. This
 // applies only while the shared NFS service lives on the same pool as every
 // lab's dataset; once it moves to its own dedicated nfs_pool, operators set
 // storage.nfs_reserved_gb: 0 to opt out entirely.
@@ -160,7 +160,7 @@ const DefaultNFSReservedGB = 1024
 // attributable to any single lab.
 type ConfigStorage struct {
 	// NFSReservedGB is the ZFS quota (in GB) reserved on the shared pool
-	// for the tank/nfs dataset (decision D1, amended). A nil pointer means
+	// for the tank/nfs dataset. A nil pointer means
 	// "not set": EffectiveNFSReservedGB then falls back to
 	// DefaultNFSReservedGB. An explicit 0 is a deliberate opt-out (the
 	// state once NFS moves to its own dedicated nfs_pool), distinct from

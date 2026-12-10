@@ -17,7 +17,7 @@ import (
 
 // qdeviceQnetdPackage and qdeviceClientPackage are the Debian packages the
 // QDevice VM and every cluster node (respectively) need installed before
-// `pvecm qdevice setup` can succeed (multi-node lab plan §6.3).
+// `pvecm qdevice setup` can succeed.
 const (
 	qdeviceQnetdPackage  = "corosync-qnetd"
 	qdeviceClientPackage = "corosync-qdevice"
@@ -188,7 +188,7 @@ func runQdeviceAdd(cmd *cobra.Command, name string, dryRun bool) error {
 	}
 
 	// Precondition: the QDevice VM must already exist and be running —
-	// `pmx lab create` provisions it (multi-node lab plan §4.3), this
+	// `pmx lab create` provisions it, this
 	// command never creates VMs.
 	vms, err := listLiveVMs(cmd.Context(), deps)
 	if err != nil {
@@ -706,7 +706,7 @@ func newQdeviceRemoveCmd() *cobra.Command {
 			"This does NOT destroy the QDevice VM itself. Use `pmx pve qemu delete <vmid>` to " +
 			"delete the QDevice VM directly, or a full `pmx lab destroy`, for that once no " +
 			"cluster references it.\n\n" +
-			"Per multi-node lab plan §9, this must run BEFORE any node join that would " +
+			"This must run BEFORE any node join that would " +
 			"otherwise leave the vote count in an odd+witness (Last-Man-Standing) shape, " +
 			"never simultaneously with a join.",
 		Example: `  pmx lab qdevice remove wayne

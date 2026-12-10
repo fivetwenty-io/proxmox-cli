@@ -226,7 +226,7 @@ func TestEffectiveTopologyQdevice_DefaultsToAuto(t *testing.T) {
 }
 
 // TestQdeviceRequired_Table covers every node count 1-5 crossed with every
-// qdevice policy, pinning the multi-node lab plan §3.1 rule: a QDevice is
+// qdevice policy, pinning the rule: a QDevice is
 // added iff the node count is even AND policy is not "never" — never on an
 // odd count, regardless of policy.
 func TestQdeviceRequired_Table(t *testing.T) {

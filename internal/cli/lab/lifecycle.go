@@ -75,8 +75,7 @@ func listLiveVMs(ctx context.Context, deps *cli.Deps) ([]labVM, error) {
 // [0, maxLabNodeIndex] classifies as node i; "lab-<labName>-q" classifies as
 // the QDevice; and the legacy bare "lab-<labName>" (no index suffix, the
 // pre-multi-node convention) classifies as node 0, for back-compat with a
-// lab created before topology.nodes existed (multi-node lab plan §3.2,
-// decision D3's safety-net case). ok is false when vmName matches none of
+// lab created before topology.nodes existed. ok is false when vmName matches none of
 // these.
 func classifyLabVMName(vmName, labName string) (isQdevice bool, index int, ok bool) {
 	if vmName == legacyLabVMName(labName) {
@@ -252,7 +251,7 @@ func (t lifecycleTarget) lookup(classified []classifiedLabVM) (labVM, bool) {
 // lifecycleTargetsForLab returns every target a lifecycle verb should act
 // against for lab, in start order: node 0, 1, …, N-1 (N =
 // config.EffectiveTopologyNodes(lab.Topology)), then the QDevice when
-// config.QdeviceRequired(lab.Topology) is true (multi-node lab plan §4.4).
+// config.QdeviceRequired(lab.Topology) is true.
 // stop callers reverse this slice (reverseLifecycleTargets) so the QDevice
 // (if present) stops first and node 0 stops last.
 func lifecycleTargetsForLab(l *config.Lab) []lifecycleTarget {

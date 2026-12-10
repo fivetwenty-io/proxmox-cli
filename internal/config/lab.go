@@ -233,7 +233,7 @@ type LabNestedNetwork struct {
 	VlanZone *LabNestedVlanZone `yaml:"vlan_zone,omitempty" json:"vlan_zone,omitempty"`
 }
 
-// Valid LabNestedBond.Mode values. D-04: active-backup is the only mode
+// Valid LabNestedBond.Mode values. active-backup is the only mode
 // that actually aggregates when nested — LACPDUs (01:80:C2:00:00:02) sit in
 // the Linux bridge's reserved multicast range and are never forwarded, so
 // nested 802.3ad can never negotiate. 802.3ad may still be written for
@@ -245,7 +245,7 @@ const (
 )
 
 // LabNestedBond describes one guest-OS bond and the bridge on top of it,
-// inside a lab's nested PVE node (D-04: active-backup is the only mode that
+// inside a lab's nested PVE node (active-backup is the only mode that
 // actually aggregates nested; other modes may be written for syntax
 // coverage but are non-functional — see ValidateNestedNetwork).
 type LabNestedBond struct {
@@ -257,7 +257,7 @@ type LabNestedBond struct {
 	NICs []string `yaml:"nics" json:"nics"`
 
 	// Mode is the bond mode: NestedBondModeActiveBackup (functional) or
-	// NestedBondMode8023ad (syntax-only, D-04). No other value is valid —
+	// NestedBondMode8023ad (syntax-only). No other value is valid —
 	// see ValidateNestedNetwork.
 	Mode string `yaml:"mode" json:"mode"`
 
@@ -319,7 +319,7 @@ func (n LabNetwork) EffectiveHostNICs() []LabHostNIC {
 
 // nestedNetworkWarningPrefix marks a ValidateNestedNetwork issue string as
 // warning-class rather than a hard error: an operator-visible caution
-// (currently only D-04's 802.3ad non-functionality note) that a caller may
+// (currently only the 802.3ad non-functionality note) that a caller may
 // choose to surface without refusing the config, unlike every other issue
 // string this function returns. Mirrors the CLI's existing "warning: "
 // convention (e.g. internal/cli/context/warnings.go).
@@ -332,11 +332,11 @@ const nestedNetworkWarningPrefix = "warning: "
 // returns nil — that is today's unbonded-NIC shape, so labs written before
 // this field existed keep validating cleanly.
 //
-// Four coherence checks, matching the multi-node lab plan §1:
+// Four coherence checks:
 //  1. A bond's Mode outside {NestedBondModeActiveBackup, NestedBondMode8023ad}
 //     is a hard error.
 //  2. A NestedBondMode8023ad bond is flagged with a nestedNetworkWarningPrefix
-//     issue string noting D-04 non-functionality — not a hard error, since an
+//     issue string noting 802.3ad non-functionality — not a hard error, since an
 //     operator may legitimately author it for later real-hardware parity.
 //  3. A NestedNetwork.VlanZone.Bridge with no matching Bonds[].Bridge entry
 //     that also has VlanAware true is a hard error (the vlan zone would have
@@ -374,7 +374,7 @@ func ValidateNestedNetwork(name string, nn LabNestedNetwork) []string {
 			// functional when nested — no issue.
 		case NestedBondMode8023ad:
 			issues = append(issues, fmt.Sprintf(
-				"%slab %q: nested_network.bonds[%d] (%q) mode %q is non-functional when nested (D-04): "+
+				"%slab %q: nested_network.bonds[%d] (%q) mode %q is non-functional when nested: "+
 					"LACPDUs (01:80:C2:00:00:02) sit in the outer Linux bridge's reserved multicast range "+
 					"and are never forwarded, so this bond can never aggregate; kept for syntax parity/"+
 					"future bare-metal reuse only, not an error",
@@ -511,7 +511,7 @@ func nestedVlanZoneCharsetIssues(name string, vz *LabNestedVlanZone) []string {
 
 // Defaults for LabNetwork's SDN zone fields, applied whenever the
 // corresponding config field is empty: the deployed outer Simple zone
-// "labs" (decision D4 of the multi-node lab plan), superseding the
+// "labs", superseding the
 // platform's historical hardcoded "labsvxlan" VXLAN zone constants.
 const (
 	DefaultZoneName = "labs"
@@ -697,7 +697,7 @@ type LabStorage struct {
 
 // LabOSDDisks describes extra whole-raw-device data disks attached to every
 // node VM after the OS (scsi0) and data (scsi1) disks — scsi2 .. scsi(1+Count).
-// They exist for nested Ceph OSDs (ceph-lab-plan §5): each is emitted with
+// They exist for nested Ceph OSDs: each is emitted with
 // discard=on,iothread=1,ssd=1,backup=0 and a serial (osd0, osd1, ...) that
 // serves as a label only. `pmx lab ceph osd` picks each disk out of the
 // node's disk listing by its SCSI slot, because PVE never reports that
@@ -740,7 +740,7 @@ type LabAccess struct {
 }
 
 // LabTopology describes the node count and QDevice tie-breaker policy of a
-// lab's nested PVE cluster (multi-node lab plan §3.1). The zero value means
+// lab's nested PVE cluster. The zero value means
 // a single node with no QDevice — today's shape — so labs written before
 // this field existed keep working unchanged.
 type LabTopology struct {
@@ -783,7 +783,7 @@ type LabNodeOverride struct {
 }
 
 // MinTopologyNodes and MaxTopologyNodes bound LabTopology.Nodes' valid
-// range: 1 (today's single-node shape) through 5 (multi-node lab plan §3.1).
+// range: 1 (today's single-node shape) through 5.
 const (
 	MinTopologyNodes = 1
 	MaxTopologyNodes = 5
@@ -821,8 +821,8 @@ func EffectiveTopologyQdevice(t LabTopology) string {
 // tie-breaker VM: true iff the effective node count is even AND the
 // effective policy is not QdeviceNever. An odd node count never gets a
 // QDevice regardless of policy — forcing one onto odd votes flips the
-// cluster to Last-Man-Standing semantics and worsens availability (multi-
-// node lab plan §3.1) — so QdeviceAuto on an odd count is simply a no-op
+// cluster to Last-Man-Standing semantics and worsens availability —
+// so QdeviceAuto on an odd count is simply a no-op
 // here, not an error; ValidateTopology separately rejects the more specific
 // case of an explicitly-written "auto" combined with an odd node count, to
 // surface that contradiction to the operator instead of silently ignoring
@@ -1014,7 +1014,7 @@ func ValidateNodeOverrideStorage(name string, lab *Lab) []string {
 
 // SizingProfile is a set of default per-node compute/storage values a lab's
 // nodes draw from when neither the lab's own Compute/Storage fields nor a
-// per-node override set a given value explicitly (multi-node lab plan §3.4).
+// per-node override set a given value explicitly.
 type SizingProfile struct {
 	VCPU        int
 	MemoryMinGB int
@@ -1033,7 +1033,7 @@ func SingleNodeProfile() SizingProfile {
 // ClusterNodeProfile returns the default per-node sizing for a multi-node
 // lab (topology.nodes > 1): a smaller footprint than the single-node
 // profile, sized so several labs' clusters fit the shared tank pool at once
-// (multi-node lab plan §3.4, decision D2).
+// .
 func ClusterNodeProfile() SizingProfile {
 	return SizingProfile{VCPU: 8, MemoryMinGB: 16, MemoryMaxGB: 48, OSDiskGB: 64, DataDiskGB: 200}
 }
@@ -1118,7 +1118,7 @@ func EffectiveNodeSizing(lab *Lab, idx int) (LabCompute, LabStorage) {
 
 // DefaultSingleRefquotaGB and DefaultClusterRefquotaPerNodeGB are the
 // fallback ZFS dataset refquota values EffectiveRefquotaGB uses when a lab
-// does not set storage.refquota_gb explicitly (multi-node lab plan §3.4):
+// does not set storage.refquota_gb explicitly:
 // 480G for a single-node lab, or node-count × 264G (plus no extra slack
 // beyond the per-node figure already carrying it) for a multi-node lab.
 const (
@@ -1134,7 +1134,7 @@ const (
 // counted individually rather than the lab-wide value being multiplied by
 // the node count). An explicit storage.refquota_gb is authoritative and is
 // NOT augmented by OSD disks: the operator who set it owns the whole number
-// (ceph-lab-plan §5 sets 1150 explicitly for exactly this reason). Used by
+// . Used by
 // the capacity gate (`pmx lab create`) to estimate a lab's pool reservation
 // when the operator has not pinned an explicit refquota.
 func EffectiveRefquotaGB(lab *Lab) int {
@@ -1260,7 +1260,7 @@ func ValidVnetID(id string) bool {
 // and truncates the result to the first MaxVnetIDLen characters. That is
 // PVE's own vnet ID rule (see VnetIDRule), applied to the lab's name so a lab
 // that does not set network.vnet_id explicitly still gets a valid,
-// deterministic vnet ID (multi-node lab plan §14.1). Examples:
+// deterministic vnet ID. Examples:
 // "wayneeseguin" -> "wayneese", "pve-cpi" -> "pvecpi", "krutten" -> "krutten"
 // (already ≤8 chars), "art-az1" -> "artaz1", "7a-b" -> "ab". A caller must
 // treat "" as "no valid default exists" and ask for an explicit vnet ID.

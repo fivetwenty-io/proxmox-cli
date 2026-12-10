@@ -632,7 +632,7 @@ func validateConfigAddLab(lab *config.Lab) error {
 	}
 
 	// labNestedNetworkPlanIssues (config.ValidateNestedNetwork) may report
-	// warning-class issues alongside hard errors — currently only D-04's
+	// warning-class issues alongside hard errors — currently only the
 	// 802.3ad non-functionality note, prefixed "warning: " — for a bond mode
 	// an operator may legitimately author for later real-hardware parity.
 	// Only hard errors refuse the write here; `add` has no flags that set

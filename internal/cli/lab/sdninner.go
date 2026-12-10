@@ -22,7 +22,7 @@ import (
 // "labvx" (≤8 characters, the same vnet-ID length limit as the outer zone)
 // at MTU 1450 (the outer vnet runs at 1500; VXLAN encapsulation overhead
 // forces this lower). Unlike the outer zone (net.go's config-driven
-// EffectiveZoneName/Type, decision D4), the inner zone's name and type are
+// EffectiveZoneName/Type), the inner zone's name and type are
 // never config-driven — every lab's inner zone is identically named and
 // typed, only its peer list differs.
 const (
@@ -111,7 +111,7 @@ func newSdnApplyCmd() *cobra.Command {
 			"A single-node lab (topology.nodes=1) is a no-op with a notice: it has no nested " +
 			"cluster for an inner zone to span.\n\n" +
 			"Re-running this after a scale up or down reconciles the peer list to the lab's " +
-			"current node set (multi-node lab plan §7/§9). It does not create or manage " +
+			"current node set. It does not create or manage " +
 			"individual vnets and subnets inside the zone; those are the operator's or BOSH's " +
 			"own responsibility once the zone exists.",
 		Example: `  pmx lab sdn apply wayne
@@ -250,8 +250,7 @@ func sdnEnsureZoneApplied(deps *cli.Deps, name, node0IP, peers string) ([][]stri
 // labInnerZoneType (the always-present cross-node BOSH/CF VXLAN zone above),
 // and from the outer host's own zone type (net.go's config-driven
 // EffectiveZoneType). Neither the zone's name nor its member vnets are
-// hardcoded here: both come from config.LabNestedVlanZone (multi-AZ
-// topology plan §2).
+// hardcoded here: both come from config.LabNestedVlanZone.
 const labInnerVlanZoneType = "vlan"
 
 // newSdnVlanCmd builds `pmx lab sdn vlan` and its subcommands.

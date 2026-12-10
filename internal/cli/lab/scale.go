@@ -37,10 +37,10 @@ func newScaleCmd() *cobra.Command {
 		Use:   "scale <name>",
 		Short: "Migrate a lab's node count (and QDevice) to a new topology",
 		Long: "Orchestrate a lab's transition to a new topology.nodes / topology.qdevice " +
-			"target, per multi-node lab plan §9.\n\n" +
+			"target.\n\n" +
 			"Preflight, before any mutation:\n\n" +
 			"  1. rename a surviving legacy `lab-<member>` VM (no index suffix)\n" +
-			"     to `lab-<member>-0` (decision D3's safety net)\n" +
+			"     to `lab-<member>-0`\n" +
 			"  2. verify the CURRENT cluster, if there is one, is quorate\n" +
 			"  3. run the capacity gate if this run will create any VM shell\n\n" +
 			"All of that happens before the QDevice-removal step, so a capacity refusal never " +
@@ -208,7 +208,7 @@ func runScale(
 		return deps.Out.Render(cmd.OutOrStdout(), renderScalePlanPreview(eff, previewPlan), deps.Format)
 	}
 
-	// --- Real run: preflight (plan §9 step 1), authoritative from here on ---
+	// --- Real run: preflight, authoritative from here on ---
 
 	node0IP, err := labNodeMgmtIP(lab.Network, 0)
 	if err != nil {
@@ -221,7 +221,7 @@ func runScale(
 	// VM-shell existence (see scaleCurrentMembership's doc comment for why
 	// — this is the fix for the "deferred grow never resumes on re-run"
 	// defect). Also serves as the preflight "verify the current cluster is
-	// healthy and quorate" check (plan §9 step 1): a currently-clustered
+	// healthy and quorate" check: a currently-clustered
 	// lab that is not quorate refuses here, before any mutation — including
 	// the legacy rename below, which, though idempotent metadata-only, is
 	// still a mutation and must not precede this refusal.
@@ -232,7 +232,7 @@ func runScale(
 	if !quorate {
 		return fmt.Errorf(
 			"lab %q: node 0 (%s) reports its CURRENT cluster is not quorate; resolve this before "+
-				"scaling (multi-node lab plan §9 step 1: \"verify all current nodes healthy and quorate\")",
+				"scaling",
 			name, node0IP)
 	}
 
@@ -274,7 +274,7 @@ func runScale(
 		}
 	}
 
-	// Legacy-rename safety net (decision D3): a bare `lab-<member>` VM (no
+	// Legacy-rename safety net: a bare `lab-<member>` VM (no
 	// index suffix) surviving past the fleet rebuild is renamed to
 	// `lab-<member>-0`. API-only (no ssh), idempotent.
 	renameMsg, err := scaleRenameLegacyNodeZero(ctx, deps, lab, classified)
@@ -292,7 +292,7 @@ func runScale(
 		return deps.Out.Render(cmd.OutOrStdout(), res, deps.Format)
 	}
 
-	// Capacity gate (plan §9 step 1, BEFORE step 2's QDevice removal): a
+	// Capacity gate: a
 	// refusal here means zero mutations have happened yet — in particular
 	// the QDevice has not been removed — so the cluster is never left
 	// witness-less by a capacity refusal partway through. Only relevant
@@ -399,7 +399,7 @@ func scaleEffectiveLab(lab *config.Lab, targetNodes int, qdeviceFlag string, qde
 // Topology.Qdevice forced to the given values, for the two buildCreatePlan
 // calls executeScalePlan makes: one with qdevice forced to
 // config.QdeviceNever (create node VM shells only, deferring QDevice VM
-// creation to its own later step per plan §9 step 5's ordering), one with
+// creation to its own later step per the scale ordering), one with
 // it forced to config.QdeviceAuto (create the QDevice VM shell once every
 // node join for this transition has completed).
 func scaleCopyLabWithTopology(lab *config.Lab, nodes int, qdevice string) *config.Lab {
@@ -464,7 +464,7 @@ func scaleCurrentNodeCount(classified []classifiedLabVM) (int, error) {
 // from live membership instead means a re-run always correctly resumes
 // exactly where the previous run left off). quorate is vacuously true when
 // the lab is not clustered at all yet (nothing to be non-quorate about); a
-// currently-clustered-but-non-quorate lab is the plan §9 step 1 preflight
+// currently-clustered-but-non-quorate lab is the preflight
 // signal callers use to refuse before mutating anything.
 func scaleCurrentMembership(deps *cli.Deps, lab *config.Lab, node0IP string) (currentN int, qdevicePresent, quorate bool, err error) {
 	probe, perr := runGuestSSH(deps, node0IP, "pvecm status")
@@ -485,7 +485,7 @@ func scaleCurrentMembership(deps *cli.Deps, lab *config.Lab, node0IP string) (cu
 	return n, st.HasQdevice, st.Quorate, nil
 }
 
-// scaleRenameLegacyNodeZero implements plan decision D3's safety net: if
+// scaleRenameLegacyNodeZero implements the legacy-name safety net: if
 // node 0's live VM still carries the pre-multi-node bare name
 // (`lab-<member>`, no index suffix — resolve.go's legacyLabVMName), rename
 // it to `lab-<member>-0` before anything else touches it. Every rebuilt lab
@@ -536,8 +536,8 @@ type scalePlan struct {
 	targetQdeviceRequired bool
 
 	// qdeviceRemoveNeeded is true when the QDevice is currently present but
-	// the target topology no longer needs it. Multi-node lab plan §9 step 2:
-	// this must happen BEFORE any join or delnode in the same transition —
+	// the target topology no longer needs it. This
+	// must happen BEFORE any join or delnode in the same transition —
 	// never leave the vote count in an odd+witness (Last-Man-Standing)
 	// shape, which joining or removing a node while a stale QDevice remains
 	// registered risks (e.g. 2+Q -> 3, or 2+Q -> 1).
@@ -548,14 +548,14 @@ type scalePlan struct {
 	growIndices []int
 
 	// shrinkIndices lists node indices to evacuate/delnode/destroy,
-	// descending — highest index first, per plan §9 step 4; empty when
+	// descending — highest index first; empty when
 	// targetN >= currentN. Node 0 is never included (targetN is always
 	// >= config.MinTopologyNodes == 1).
 	shrinkIndices []int
 
 	// qdeviceAddNeeded is true when the target topology needs a QDevice
 	// that is not currently present. Runs AFTER every join/delnode for this
-	// transition has completed, per plan §9 step 5.
+	// transition has completed.
 	qdeviceAddNeeded bool
 }
 
@@ -687,8 +687,8 @@ func executeScalePlan(
 		return nil, fmt.Errorf("resolve node 0 mgmt IP: %w", err)
 	}
 
-	// 1. QDevice-parity-first: remove before any join/delnode (plan §9
-	// step 2), then destroy its now-orphaned VM (M4-04 — `pmx lab qdevice
+	// 1. QDevice-parity-first: remove before any join/delnode,
+	// then destroy its now-orphaned VM (M4-04 — `pmx lab qdevice
 	// remove` deliberately never destroys the VM, but `pmx lab scale` is
 	// the topology orchestrator and must not leave a resource leak with no
 	// operator signal).
@@ -777,8 +777,8 @@ func executeScalePlan(
 		}
 	}
 
-	// 3. Shrink: evacuate, delnode, destroy — highest index first (plan §9
-	// step 4). Node 0 is never among shrinkIndices.
+	// 3. Shrink: evacuate, delnode, destroy — highest index first.
+	// Node 0 is never among shrinkIndices.
 	for _, i := range p.shrinkIndices {
 		nodeRows, err := scaleEvacuateAndRemoveNode(ctx, deps, lab, i, node0IP)
 		if err != nil {
@@ -788,7 +788,7 @@ func executeScalePlan(
 	}
 
 	// 4. QDevice add — after every join/delnode for this transition has
-	// completed (plan §9 step 5).
+	// completed.
 	if p.qdeviceAddNeeded {
 		if targetNode == "" {
 			return nil, fmt.Errorf("no node specified: use --node, set PMX_NODE, or configure a default node")
@@ -912,7 +912,7 @@ func executeScalePlan(
 	}
 	rows = append(rows, nfsRows...)
 
-	// 6. Final validation (plan §9 step 7, amended 2026-07-17): `pvecm
+	// 6. Final validation: `pvecm
 	// status` expected=total, `corosync-cfgtool -s` links, and `pvesm
 	// status` storage-active, checked on EVERY node of the target topology
 	// — not just node 0. The live-migration acceptance test the plan also
@@ -931,13 +931,13 @@ func executeScalePlan(
 		}
 	}
 
-	// 7. PDM reminder (plan §9 step 6, ruled 2026-07-17 out of `pmx lab
+	// 7. PDM reminder (out of `pmx lab
 	// scale`'s own scope — no PDM write API exists to call): surfaced only
 	// when the node count actually changed this run.
 	if len(p.growIndices) > 0 || len(p.shrinkIndices) > 0 {
 		rows = append(rows, []string{"PDM remote", fmt.Sprintf(
 			"reminder: node count changed (%d -> %d); swap this lab's PDM remote (single-host vs. "+
-				"cluster endpoint) via the lab repository's own PDM tooling (plan §5.5); `pmx lab scale` "+
+				"cluster endpoint) via the lab repository's own PDM tooling; `pmx lab scale` "+
 				"does not do this", p.currentN, p.targetN)})
 	}
 
@@ -1136,8 +1136,8 @@ func parseQmListVMIDs(output string) []string {
 // `pvecm status` output — corosync's Membership information section lists
 // each member by its link0 IP address, not hostname, so nodeIP (not the
 // node's PVE hostname) is what to search for. Used only to disambiguate a
-// failed `pvecm delnode` call: plan §9 step 4 documents "'Could not kill
-// node' on re-run means it's already gone — treat as success (idempotency)",
+// failed `pvecm delnode` call: "'Could not kill
+// node'" on re-run means it's already gone — treat as success (idempotency),
 // but pvecm's exact error text is not a stable, documented interface to
 // pattern-match against, so this re-probes live membership state directly
 // instead.
@@ -1157,7 +1157,7 @@ func scaleNodeStillMember(deps *cli.Deps, node0IP, nodeIP string) (bool, error) 
 
 // scaleEvacuateAndRemoveNode evacuates every L2 guest running on node idx's
 // own nested PVE instance (migrating each to node 0 — the survivor every
-// scale-down keeps, per plan §9's worked transitions), removes idx from
+// scale-down keeps), removes idx from
 // cluster membership via `pvecm delnode` (idempotent — see
 // scaleNodeStillMember), then destroys its VM (peppi-guarded a second time
 // now that its VMID is known, per resolve.go's resolveLabForMutate
@@ -1181,8 +1181,7 @@ func scaleEvacuateAndRemoveNode(ctx context.Context, deps *cli.Deps, lab *config
 	// --with-local-disks additionally migrates any LVM-thin-backed disk; it
 	// is a no-op for a disk already on shared (NFS) storage, so issuing it
 	// unconditionally for every guest — rather than inspecting each disk's
-	// storage backend first to pick between the two command shapes plan §9
-	// step 4 describes — is safe and simpler, and achieves the identical
+	// storage backend first to pick between the two command shapes — is safe and simpler, and achieves the identical
 	// outcome (live migration, no unnecessary disk copy for NFS-backed
 	// guests, a full disk copy only for guests that actually need one).
 	qmRes, err := runGuestSSH(deps, nodeIP, "qm list")
@@ -1217,7 +1216,7 @@ func scaleEvacuateAndRemoveNode(ctx context.Context, deps *cli.Deps, lab *config
 		if stillMember {
 			return nil, fmt.Errorf("delnode %s from node 0 (%s): %w", nodeHostname, node0IP, derr)
 		}
-		// Already gone — idempotent success (plan §9 step 4).
+		// Already gone — idempotent success.
 	}
 	rows = append(rows, []string{fmt.Sprintf("delnode %d (%s)", idx, nodeHostname), "removed from cluster membership"})
 

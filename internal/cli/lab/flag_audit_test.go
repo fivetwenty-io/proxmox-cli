@@ -238,8 +238,7 @@ func TestCreateAuditFields_CloneFromForwardsToCloneAndConfigUpdate(t *testing.T)
 }
 
 // TestCreate_OSDDisks_EmittedOnEveryNodeVM covers a lab whose storage.osd_disks
-// config calls for 2 extra raw disks per node (nested Ceph OSDs,
-// ceph-lab-plan §5): every node VM's create body must carry scsi2/scsi3 with
+// config calls for 2 extra raw disks per node (nested Ceph OSDs): every node VM's create body must carry scsi2/scsi3 with
 // the fixed discard/iothread/ssd/backup options and a stable per-index
 // serial, in create order.
 func TestCreate_OSDDisks_EmittedOnEveryNodeVM(t *testing.T) {

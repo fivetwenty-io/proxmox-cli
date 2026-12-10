@@ -1712,7 +1712,7 @@ func createSharedResourcesExist(f *testhelper.FakePVE, t *testing.T, lab *config
 }
 
 // TestCreateThreeNodeCluster_CreatesOneVMPerNode covers the 3-node create
-// shape (multi-node lab plan §11 M2 acceptance): topology.nodes: 3, no
+// shape: topology.nodes: 3, no
 // QDevice (odd count). Every node gets its own qemu-create call, named by
 // resolve.go's labNodeVMName convention, with a distinct nextid-allocated
 // VMID, in index order.
@@ -2163,8 +2163,7 @@ func TestCreateCapacityGate_ForceOverridesRefusal(t *testing.T) {
 	require.Len(t, qemuCreateRec, 1)
 }
 
-// TestCreateCapacityGate_NFSReserveIncludedByDefault covers decision D1
-// (amended): the tank/nfs quota reserve counts in the capacity-gate
+// TestCreateCapacityGate_NFSReserveIncludedByDefault covers the default: the tank/nfs quota reserve counts in the capacity-gate
 // numerator even when no lab config mentions it at all. A refquota/pool
 // combination that would stay well under the warning threshold on its own
 // (200G against a 1000G pool: 20% committed) crosses it once
@@ -2197,7 +2196,7 @@ func TestCreateCapacityGate_NFSReserveIncludedByDefault(t *testing.T) {
 }
 
 // TestCreateCapacityGate_NFSReserveOverriddenToZero covers the opt-out path
-// (multi-node lab plan §10 decision D1, amended: "operators set it to 0"
+// (operators set it to 0
 // once NFS moves to its own dedicated nfs_pool): the same refquota/pool
 // combination that trips the warning threshold under the default NFS
 // reserve (TestCreateCapacityGate_NFSReserveIncludedByDefault) must stay
@@ -2662,7 +2661,7 @@ func createMultiNICLab(name string) *config.Lab {
 }
 
 // TestCreateFreshLab_MultiNIC_BuildsFullNetMap covers create.go's HostNICs
-// wiring (multi-AZ topology plan §2, task P1-T5): a fresh lab with 5
+// wiring: a fresh lab with 5
 // network.host_nics entries configured creates a VM whose Net map carries
 // all 6 entries — net0 (the primary vnet, unchanged) plus every configured
 // HostNICs entry, each resolved to its target vnet's bridge name (the vnet
@@ -2714,7 +2713,7 @@ func TestCreateFreshLab_MultiNIC_BuildsFullNetMap(t *testing.T) {
 }
 
 // TestCreateIdempotent_ReconcilesMissingHostNICs covers the NIC-reconciliation
-// step (multi-AZ topology plan §2/§3, task P1-T5): an already-existing VM
+// step: an already-existing VM
 // whose live config reports only net0 (the already-installed pve-cpi az1
 // shape this step exists for), against a lab configuring 5
 // network.host_nics entries, gets exactly one UpdateQemuConfig call carrying
@@ -2763,7 +2762,7 @@ func TestCreateIdempotent_ReconcilesMissingHostNICs(t *testing.T) {
 	createForbid(f, t, "POST /api2/json/nodes/node1/qemu")
 
 	// Live config reports only net0 — the already-installed az1 shape this
-	// reconciliation step exists for (multi-AZ topology plan §3 step 3).
+	// reconciliation step exists for.
 	f.HandleJSON("GET /api2/json/nodes/node1/qemu/9500/config", map[string]any{
 		"net0": "virtio=BC:24:11:00:00:01,bridge=pvecpi,mtu=1450",
 	})

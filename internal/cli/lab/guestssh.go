@@ -18,7 +18,7 @@ import (
 // cfgtool, pvesm, pvesh, dpkg/apt-get) directly against a lab guest's own
 // mgmt IP, never against the outer PVE API (deps.API), and never against the
 // pmx context's own host the way quota.go's ssh usage does. This is a
-// genuinely new transport pattern (multi-node lab plan §4.5): quota.go SSHes
+// genuinely new transport pattern: quota.go SSHes
 // to the pmx context host (sm-0), which is already a trusted, long-lived
 // target; the verbs in this file SSH into freshly-provisioned, ephemeral
 // guest VMs whose host key is never pre-seeded into a known_hosts file, so

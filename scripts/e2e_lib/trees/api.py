@@ -14,7 +14,7 @@ so the real config and the configured context are never touched.
 this read-only sweep but are exercised live by the mutate phase.
 
 The verbs `target`, `targets`, and `switch` were removed when the CLI was
-renamed from target to context (D-01 full rename). They are no longer present
+renamed from target to context. They are no longer present
 in the `auth` group and are not tested here.
 """
 

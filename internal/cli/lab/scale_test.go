@@ -335,7 +335,7 @@ func TestScaleNodeStillMember_ErrorIsNotAbsence(t *testing.T) {
 	assert.False(t, found)
 }
 
-// --- scaleRenameLegacyNodeZero (decision D3 preflight safety net) ---------
+// --- scaleRenameLegacyNodeZero (legacy-name preflight) ---------
 
 func TestScaleRenameLegacyNodeZero_RenamesLegacyVM(t *testing.T) {
 	lab := scaleTestLab("wayne", 1, "")
@@ -405,7 +405,7 @@ func TestScaleRenameLegacyNodeZero_PeppiGuardRefuses(t *testing.T) {
 	assert.ErrorContains(t, err, "peppi guard")
 }
 
-// --- preflight quorate check (plan §9 step 1) -------------------------------
+// --- preflight quorate check -------------------------------
 
 // TestScale_PreflightNotQuorate_RefusesBeforeAnyMutation covers the
 // command-level surface of scaleCurrentMembership's quorate check: a
@@ -1595,8 +1595,8 @@ func TestScale_Grow_RefreshesContextFingerprintAfterClusterInit(t *testing.T) {
 
 // scaleMultiNICLab returns createMultiNICLab's "pve-cpi"-shaped fixture (2
 // extra network.vnets[] entries — a storage vnet with a subnet, a workload
-// vnet without one — and 5 network.host_nics[] entries spanning both,
-// multi-AZ topology plan §1) named "wayne" so this file's existing
+// vnet without one — and 5 network.host_nics[] entries spanning both)
+// named "wayne" so this file's existing
 // "wayne"-clustered pvecm-status fixtures (samplePvecmStatusWithQdevice,
 // scaleClusteredNoQdevice*) still apply unmodified — the multi-NIC network
 // shape and the cluster-name fixtures are independent axes, no new pvecm
@@ -1647,7 +1647,7 @@ func scaleGrowMultiNICFixture(t *testing.T, f *testhelper.FakePVE, lab *config.L
 
 	// Every already-existing target (node 0, node 1) gets its own
 	// NIC-reconciliation createStep once network.host_nics is non-empty
-	// (create.go's planCreateTarget, multi-AZ topology plan §2) — both
+	// (create.go's planCreateTarget) — both
 	// report a live config that already matches every configured entry
 	// exactly, so no PUT is ever issued for them; this isolates node 2 (the
 	// only genuinely new target) as the sole source of a qemu-create/
@@ -1667,8 +1667,8 @@ func scaleGrowMultiNICFixture(t *testing.T, f *testhelper.FakePVE, lab *config.L
 // TestScaleGrow_MultiNIC covers P1-T6: `pmx lab scale`'s grow path
 // (executeScalePlan's growIndices branch, scale.go unmodified per P1-T5's
 // own finding) reuses create.go's buildCreatePlan as-is, so a lab
-// configuring network.vnets[]/network.host_nics[] (the multi-AZ topology
-// plan §1 shape) growing a NEW node gets the exact same full multi-NIC Net
+// configuring network.vnets[]/network.host_nics[] (a multi-AZ
+// topology shape) growing a NEW node gets the exact same full multi-NIC Net
 // map create.go's own TestCreateFreshLab_MultiNIC already proves for `pmx
 // lab create`, plus the same extra-SDN-vnet-ensure steps — with ZERO
 // scale.go code touched to make it so (scaleCopyLabWithTopology is a plain

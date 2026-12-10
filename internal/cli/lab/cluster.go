@@ -16,9 +16,8 @@ import (
 
 // clusterJoinPollAttempts and clusterJoinPollInterval bound how long `pmx
 // lab cluster join` waits, after issuing `pvecm add`, for node 0 to report
-// the newly-joined node's vote counted and every corosync link up (multi-
-// node lab plan §6.2: "wait until pvecm status on node 0 shows
-// expected=total=i+1 ... before starting the next join"). 30 attempts at 2
+// the newly-joined node's vote counted and every corosync link up (pvecm status on node 0
+// shows expected=total=i+1 before the next join starts). 30 attempts at 2
 // seconds apart bounds the wait at one minute — generous for corosync
 // convergence on a single physical host, where link latency is microseconds,
 // while still failing a genuinely stuck join within a reasonable command
@@ -225,7 +224,7 @@ func newClusterJoinCmd() *cobra.Command {
 		Long: "Run `pvecm add <node-0-mgmt-ip> --link0 <node-i-mgmt-ip> --use_ssh` over ssh on " +
 			"the joining node (--node, required, 1-4; node 0 is created, never joined), then " +
 			"block until node 0 reports the expected vote count reached and every corosync " +
-			"link connected (multi-node lab plan §6.2).\n\n" +
+			"link connected.\n\n" +
 			"Idempotent: if the target node already reports membership in this lab's cluster, " +
 			"the command reports it as already joined and does nothing further.\n\n" +
 			"A node that hosts any VM or container is refused, checked with `qm list`/`pct " +
@@ -364,7 +363,7 @@ func ensureClusterJoin(
 			name, idx, nodeIP, st.ClusterName, lab.Name)
 	}
 
-	// Multi-node lab plan §6.2 step 1: "Joining nodes must be guest-free;
+	// Joining nodes must be guest-free:
 	// only node 0 may ever hold guests pre-cluster (a node with guests can
 	// create but not join)". Refuse before pvecm add ever runs, rather than
 	// letting a guest-hosting node join and silently violate the invariant.
@@ -517,7 +516,7 @@ func clusterSeedJoinTrust(deps *cli.Deps, idx int, node0IP, nodeIP string) error
 }
 
 // clusterEnsureGuestFree refuses to proceed if node idx (at nodeIP) hosts
-// any qemu VM or LXC container, per multi-node lab plan §6.2 step 1: a node
+// any qemu VM or LXC container: a node
 // with guests may create a cluster (node 0 only) but must never join one. It
 // runs `qm list` and `pct list` over ssh and counts data rows via
 // clusterCountGuestListRows. A non-zero exit from either command is treated
@@ -532,7 +531,7 @@ func clusterEnsureGuestFree(deps *cli.Deps, idx int, nodeIP string) error {
 	}
 	if n := clusterCountGuestListRows(qmRes.Stdout); n > 0 {
 		return fmt.Errorf(
-			"node %d (%s) hosts %d VM(s); joining nodes must be guest-free (multi-node lab plan §6.2); "+
+			"node %d (%s) hosts %d VM(s); joining nodes must be guest-free; "+
 				"evacuate or destroy them before joining", idx, nodeIP, n)
 	}
 
@@ -542,7 +541,7 @@ func clusterEnsureGuestFree(deps *cli.Deps, idx int, nodeIP string) error {
 	}
 	if n := clusterCountGuestListRows(pctRes.Stdout); n > 0 {
 		return fmt.Errorf(
-			"node %d (%s) hosts %d container(s); joining nodes must be guest-free (multi-node lab plan §6.2); "+
+			"node %d (%s) hosts %d container(s); joining nodes must be guest-free; "+
 				"evacuate or destroy them before joining", idx, nodeIP, n)
 	}
 

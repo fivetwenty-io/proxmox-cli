@@ -149,7 +149,7 @@ func TestSdnApply_PeppiGuardRefusesBeforeAnyCall(t *testing.T) {
 
 // clientVlanZoneTestLab returns a multi-node lab with one nested vlan-zone
 // vnet configured (id "cli40", tag 40, CIDR 10.61.136.0/24) — a one-vnet
-// slice of the multi-AZ topology plan §1 example's four-vnet "clivlan" zone,
+// slice of a four-vnet multi-AZ "clivlan" zone,
 // enough to exercise zone+vnet+subnet reconciliation without four near-
 // identical fixtures.
 func clientVlanZoneTestLab(name string, nodes int) *config.Lab {
