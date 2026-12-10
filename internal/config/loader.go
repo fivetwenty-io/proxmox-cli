@@ -556,20 +556,20 @@ func applyVnetIDDefaults(labs map[string]*Lab) {
 	}
 }
 
-// vnetIDCollisions finds every vnet ID that more than one place in labs
+// findVnetIDCollisions finds every vnet ID that more than one place in labs
 // uses, after applyVnetIDDefaults has filled in any derived defaults, and
-// returns one issue per colliding ID for every lab involved, keyed by lab
-// name. A place is a lab's primary network.vnet_id or one entry of its
-// network.vnets[], and two places collide whether they belong to different
-// labs or to the same lab. PVE's vnet namespace is cluster-wide, so a
-// collision here would make two labs, or two NICs of one lab, share a vnet
-// the moment either is created. Empty IDs are skipped.
+// returns one VnetIDCollision per colliding ID, sorted by ID. A place is a
+// lab's primary network.vnet_id or one entry of its network.vnets[], and two
+// places collide whether they belong to different labs or to the same lab.
+// PVE's vnet namespace is cluster-wide, so a collision here would make two
+// labs, or two NICs of one lab, share a vnet the moment either is created.
+// Empty IDs are skipped.
 //
 // shadowed holds the later definitions of a duplicated lab name, which labs
 // cannot key. Their vnet IDs are checked too, except an ID that an earlier
 // definition of the same name already uses, since that overlap is the
 // duplicate itself and the duplicate error already reports it.
-func vnetIDCollisions(labs map[string]*Lab, shadowed []*Lab) map[string][]string {
+func findVnetIDCollisions(labs map[string]*Lab, shadowed []*Lab) []VnetIDCollision {
 	names := make([]string, 0, len(labs))
 	for name := range labs {
 		names = append(names, name)
@@ -599,25 +599,9 @@ func vnetIDCollisions(labs map[string]*Lab, shadowed []*Lab) map[string][]string
 	}
 	sort.Strings(ids)
 
-	out := make(map[string][]string)
+	out := make([]VnetIDCollision, 0, len(ids))
 	for _, id := range ids {
-		uses := byID[id]
-		places := make([]string, 0, len(uses))
-		for _, use := range uses {
-			places = append(places, fmt.Sprintf("lab %q %s", use.Lab, use.Position))
-		}
-		issue := fmt.Sprintf(
-			"vnet ID %q is used by %s; PVE vnet IDs are unique cluster-wide, so change network.vnet_id "+
-				"or network.vnets[].id on all but one of them", id, strings.Join(places, " and "))
-
-		reported := make(map[string]bool, len(uses))
-		for _, use := range uses {
-			if reported[use.Lab] {
-				continue
-			}
-			reported[use.Lab] = true
-			out[use.Lab] = append(out[use.Lab], issue)
-		}
+		out = append(out, VnetIDCollision{ID: id, Uses: byID[id]})
 	}
 	return out
 }

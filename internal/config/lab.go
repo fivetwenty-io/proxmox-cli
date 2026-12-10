@@ -5,6 +5,7 @@ import (
 	"math"
 	"net"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -1292,6 +1293,64 @@ type VnetIDUse struct {
 	ID string
 	// Position is "network.vnet_id" or "network.vnets[N].id".
 	Position string
+}
+
+// VnetIDCollision is one vnet ID that more than one place in the
+// configuration names. PVE vnet IDs are unique cluster-wide, so every lab
+// involved would share one vnet.
+type VnetIDCollision struct {
+	// ID is the shared vnet ID.
+	ID string
+	// Uses lists every place that names ID: the labs that parsed in name
+	// order, then any later definition of a duplicated name in resolution
+	// order. A lab appears more than once when it names ID itself more than
+	// once.
+	Uses []VnetIDUse
+}
+
+// Labs returns the name of every lab among c.Uses, each once, in Uses order.
+func (c VnetIDCollision) Labs() []string {
+	var names []string
+	for _, use := range c.Uses {
+		if !slices.Contains(names, use.Lab) {
+			names = append(names, use.Lab)
+		}
+	}
+	return names
+}
+
+// OtherLabs returns Labs without name.
+func (c VnetIDCollision) OtherLabs(name string) []string {
+	var names []string
+	for _, lab := range c.Labs() {
+		if lab != name {
+			names = append(names, lab)
+		}
+	}
+	return names
+}
+
+// usesBy counts how many of c.Uses belong to the lab named name.
+func (c VnetIDCollision) usesBy(name string) int {
+	n := 0
+	for _, use := range c.Uses {
+		if use.Lab == name {
+			n++
+		}
+	}
+	return n
+}
+
+// Issue renders the collision as the issue text a LabConfigError lists for
+// every lab involved: each place that names the ID, and the fix.
+func (c VnetIDCollision) Issue() string {
+	places := make([]string, 0, len(c.Uses))
+	for _, use := range c.Uses {
+		places = append(places, fmt.Sprintf("lab %q %s", use.Lab, use.Position))
+	}
+	return fmt.Sprintf(
+		"vnet ID %q is used by %s; PVE vnet IDs are unique cluster-wide, so change network.vnet_id "+
+			"or network.vnets[].id on all but one of them", c.ID, strings.Join(places, " and "))
 }
 
 // LabVnetIDUses lists every vnet ID the lab names, the primary one first and

@@ -35,6 +35,10 @@ type LabConfigError struct {
 	// Issues holds one entry per problem found, without the lab-name prefix
 	// the Validate* functions put on their messages.
 	Issues []string
+
+	// VnetIDCollisions lists every vnet ID collision this lab is part of,
+	// sorted by ID. Each one also appears in Issues as its Issue text.
+	VnetIDCollisions []VnetIDCollision
 }
 
 // Error renders the lab's name and sources on the first line, then one
@@ -90,6 +94,18 @@ type LabSet struct {
 	// For a duplicate name it holds the first definition found. Cross-lab
 	// checks (NFS export membership, the capacity gate) still count these.
 	Invalid map[string]*Lab
+
+	// Colliding holds every lab that parsed whose only problems are vnet ID
+	// collisions with other labs, keyed by name. Each is also in Invalid and
+	// Errors, so every check that treats a misconfigured lab with care still
+	// does. A verb that never creates, changes, or deletes network state may
+	// still act on one of these labs. A lab that names one vnet ID twice
+	// itself, or that has any other problem, is never in Colliding.
+	Colliding map[string]*Lab
+
+	// VnetIDCollisions lists every vnet ID that more than one place uses,
+	// sorted by ID.
+	VnetIDCollisions []VnetIDCollision
 
 	// Shadowed holds every later definition of a duplicated name, in
 	// resolution order. They are in error with the first definition, and
@@ -419,7 +435,9 @@ func readLabFile(path string) labEntry {
 //   - a name defined by more than one source, which puts that name in error
 //     and lists every source;
 //   - a vnet ID that more than one place uses, which puts every lab involved
-//     in error;
+//     in error, recorded as structured data in LabConfigError.VnetIDCollisions
+//     and LabSet.VnetIDCollisions. A lab whose only problems are collisions
+//     with other labs is also listed in LabSet.Colliding;
 //   - any issue ValidateTopology, ValidateStorage, ValidateNetworkZone, or
 //     ValidateNodeOverrideStorage reports for the lab.
 //
@@ -456,6 +474,7 @@ func ResolveLabSet(cfg *Config, configPath string) (*LabSet, error) {
 	set := &LabSet{
 		Valid:      make(map[string]*Lab),
 		Invalid:    make(map[string]*Lab),
+		Colliding:  make(map[string]*Lab),
 		Errors:     make(map[string]*LabConfigError),
 		Provenance: make(map[string]string),
 	}
@@ -522,8 +541,13 @@ func ResolveLabSet(cfg *Config, configPath string) (*LabSet, error) {
 		}
 	}
 
-	for name, collisions := range vnetIDCollisions(parsed, set.Shadowed) {
-		issues[name] = append(issues[name], collisions...)
+	set.VnetIDCollisions = findVnetIDCollisions(parsed, set.Shadowed)
+	collisionsOf := make(map[string][]VnetIDCollision)
+	for _, c := range set.VnetIDCollisions {
+		for _, name := range c.Labs() {
+			issues[name] = append(issues[name], c.Issue())
+			collisionsOf[name] = append(collisionsOf[name], c)
+		}
 	}
 
 	for _, name := range order {
@@ -546,13 +570,36 @@ func ResolveLabSet(cfg *Config, configPath string) (*LabSet, error) {
 			// it rather than let a nil lab into Valid.
 			issues[name] = []string{"the lab definition could not be read"}
 		}
-		set.Errors[name] = &LabConfigError{Name: name, Sources: sources[name], Issues: issues[name]}
+		set.Errors[name] = &LabConfigError{
+			Name:             name,
+			Sources:          sources[name],
+			Issues:           issues[name],
+			VnetIDCollisions: collisionsOf[name],
+		}
 		if isParsed {
 			set.Invalid[name] = lab
+			if onlyCollidesWithOtherLabs(name, issues[name], collisionsOf[name]) {
+				set.Colliding[name] = lab
+			}
 		}
 	}
 
 	return set, nil
+}
+
+// onlyCollidesWithOtherLabs reports whether every one of a lab's issues is a
+// vnet ID collision, and the lab names each colliding ID exactly once, so
+// every collision is with another lab rather than within this one.
+func onlyCollidesWithOtherLabs(name string, issues []string, collisions []VnetIDCollision) bool {
+	if len(collisions) == 0 || len(issues) != len(collisions) {
+		return false
+	}
+	for _, c := range collisions {
+		if c.usesBy(name) != 1 {
+			return false
+		}
+	}
+	return true
 }
 
 // labValidationIssues runs ValidateTopology, ValidateStorage,
