@@ -27,9 +27,10 @@ func newNodeAptHistoryCmd() *cobra.Command {
 		Short: "List the package transactions of the node",
 		Long: "List the APT transactions that ran on the node, newest first, with when each started " +
 			"and ended, the command line that ran it, a count of what it did to packages, and any " +
-			"error. --since and --until take a UNIX epoch or an RFC 3339 time. The START and INDEX " +
-			"columns name a transaction for 'apt termlog' and 'apt transaction-changelogs', and the " +
-			"package list of each transaction is in the json and yaml output.",
+			"error. END reads running while a transaction is still in progress. --since and --until " +
+			"take a UNIX epoch or an RFC 3339 time. The START and INDEX columns name a transaction for " +
+			"'apt termlog' and 'apt transaction-changelogs', and the package list of each transaction " +
+			"is in the json and yaml output.",
 		Example: `  pmx pdm node apt history pdm-01 --limit 10
   pmx pdm node apt history pdm-01 --package proxmox-datacenter-manager --since 2026-10-01T00:00:00Z`,
 		Args: cobra.ExactArgs(1),
@@ -50,6 +51,9 @@ func newNodeAptHistoryCmd() *cobra.Command {
 		items := nonNilItems(rawItemsOf(resp))
 		res, err := aptview.HistoryResult(items, items)
 		if err != nil {
+			return err
+		}
+		if err := aptview.MarkRunningTransactions(res.Rows, items); err != nil {
 			return err
 		}
 		return deps.Out.Render(cmd.OutOrStdout(), res, deps.Format)

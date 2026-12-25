@@ -121,3 +121,17 @@ func TestNodeAptHistoryFamily_EmptyReplies(t *testing.T) {
 	require.NoError(t, run(deps, &buf, newNodeAptTermlogCmd(), "termlog", "pdm-host", "--start-time", "1"))
 	require.JSONEq(t, `""`, buf.String())
 }
+
+func TestNodeAptHistory_MarksRunningTransactions(t *testing.T) {
+	f, pc := newFakeClient(t)
+	var rec recordedRequest
+	recordJSON(f, "GET "+aptPath+"history", &rec, []map[string]any{{
+		"start-time": 1793534400, "command-line": "apt-get dist-upgrade", "running": true,
+	}})
+
+	var buf bytes.Buffer
+	cmd := newNodeAptHistoryCmd()
+	require.Contains(t, cmd.Long, "END reads running")
+	require.NoError(t, run(depsFor(t, pc, output.FormatPlain, false), &buf, cmd, "history", "pdm-host"))
+	require.Contains(t, buf.String(), "running")
+}

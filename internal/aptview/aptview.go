@@ -367,3 +367,25 @@ func TextResult(raw json.RawMessage) output.Result {
 	}
 	return output.Result{Message: text, Raw: text}
 }
+
+// MarkRunningTransactions writes "running" in the END cell of each transaction
+// that has no end time because it is still running. rows and raws are in the
+// same order, as HistoryResult
+// returns them.
+func MarkRunningTransactions(rows [][]string, raws []json.RawMessage) error {
+	const endColumn = 2
+
+	for i, raw := range raws {
+		var entry struct {
+			Running bool `json:"running"`
+		}
+		if err := json.Unmarshal(raw, &entry); err != nil {
+			return fmt.Errorf("decode apt history entry %d: %w", i, err)
+		}
+		if entry.Running {
+			rows[i][endColumn] = "running"
+		}
+	}
+
+	return nil
+}
