@@ -33,11 +33,12 @@ func newPveLxcCmd() *cobra.Command {
 		Short: "Proxy operations against lxc containers on a managed PVE remote",
 		Long: "Discover, inspect, and manage lxc containers on a PVE remote this Proxmox " +
 			"Datacenter Manager instance manages: listing, configuration, status, " +
-			"pending configuration, RRD metrics, lifecycle (start/shutdown/stop), " +
+			"pending configuration, RRD metrics, lifecycle (start/shutdown/stop/reboot), " +
+			"configuration changes, " +
 			"snapshots, migration (in-cluster and cross-cluster), and guest firewall.",
 	}
 	cmd.AddCommand(newPveGuestSharedCmds(pveGuestLxc, pveLxcOps())...)
-	cmd.AddCommand(newPveLxcMigrateCmd(), newPveLxcRemoteMigrateCmd())
+	cmd.AddCommand(newPveLxcMigrateCmd(), newPveLxcRemoteMigrateCmd(), newPveLxcUpdateCmd(), newPveLxcRebootCmd())
 	return cmd
 }
 
@@ -122,8 +123,10 @@ func pveLxcShutdown(ctx context.Context, deps *cli.Deps, remote, vmid string, no
 	return deps.PDM.Pve.CreateRemotesLxcShutdown(ctx, remote, vmid, params)
 }
 
-func pveLxcStop(ctx context.Context, deps *cli.Deps, remote, vmid string, node *string) (*json.RawMessage, error) {
-	params := &pdmpve.CreateRemotesLxcStopParams{}
+func pveLxcStop(
+	ctx context.Context, deps *cli.Deps, remote, vmid string, node *string, overrule *bool,
+) (*json.RawMessage, error) {
+	params := &pdmpve.CreateRemotesLxcStopParams{OverruleShutdown: overrule}
 	if node != nil {
 		params.Node = node
 	}

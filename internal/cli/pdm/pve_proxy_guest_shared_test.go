@@ -260,7 +260,7 @@ func TestPveGuestLifecycle_StopRequiresConfirmation(t *testing.T) {
 			deps := depsFor(t, pc, output.FormatJSON, false)
 
 			var buf bytes.Buffer
-			err := run(deps, &buf, newPveGuestLifecycleCmd(gf.kind, "stop", "stopped", true, gf.ops.stop),
+			err := run(deps, &buf, newPveGuestStopCmd(gf.kind, gf.ops.stop),
 				"stop", "cluster1", "104")
 			require.Error(t, err)
 			require.ErrorContains(t, err, "--yes/-y")
@@ -284,7 +284,7 @@ func TestPveGuestLifecycle_StopWaitsForRemoteTask(t *testing.T) {
 			})
 
 			var buf bytes.Buffer
-			err := run(deps, &buf, newPveGuestLifecycleCmd(gf.kind, "stop", "stopped", true, gf.ops.stop),
+			err := run(deps, &buf, newPveGuestStopCmd(gf.kind, gf.ops.stop),
 				"stop", "cluster1", "104", "--yes")
 			require.NoError(t, err)
 			require.Contains(t, buf.String(), "stopped")

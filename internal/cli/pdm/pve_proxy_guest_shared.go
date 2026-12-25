@@ -377,6 +377,12 @@ func newPveGuestRrddataCmd(kind pveGuestKind, rrd pveGuestRrdFunc) *cobra.Comman
 	return cmd
 }
 
+// pveGuestStopFunc stops a single guest. overrule is nil unless
+// --overrule-shutdown was given.
+type pveGuestStopFunc func(
+	ctx context.Context, deps *cli.Deps, remote, vmid string, node *string, overrule *bool,
+) (*json.RawMessage, error)
+
 // pveGuestAsyncFunc invokes a lifecycle verb (start/shutdown/stop/resume) or
 // a snapshot-delete/rollback verb for a single guest, returning the UPID
 // carried by the response.
@@ -982,7 +988,7 @@ type pveGuestOps struct {
 	rrddata          pveGuestRrdFunc
 	start            pveGuestAsyncFunc
 	shutdown         pveGuestAsyncFunc
-	stop             pveGuestAsyncFunc
+	stop             pveGuestStopFunc
 	snapshotList     pveGuestVmidListFunc
 	snapshotCreate   pveGuestSnapshotCreateFunc
 	snapshotDelete   pveGuestSnapshotDeleteFunc
@@ -1026,7 +1032,7 @@ func newPveGuestSharedCmds(kind pveGuestKind, ops pveGuestOps) []*cobra.Command 
 		newPveGuestRrddataCmd(kind, ops.rrddata),
 		newPveGuestLifecycleCmd(kind, "start", "started", false, ops.start),
 		newPveGuestLifecycleCmd(kind, "shutdown", "shut down", false, ops.shutdown),
-		newPveGuestLifecycleCmd(kind, "stop", "stopped", true, ops.stop),
+		newPveGuestStopCmd(kind, ops.stop),
 		newPveGuestSnapshotCmd(kind, ops),
 		newPveGuestFirewallCmd(kind, ops.firewallShow, ops.firewallUpdate, ops.firewallRules),
 	}

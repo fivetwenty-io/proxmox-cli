@@ -32,12 +32,15 @@ func newPveQemuCmd() *cobra.Command {
 		Short: "Proxy operations against qemu VMs on a managed PVE remote",
 		Long: "Discover, inspect, and manage qemu VMs on a PVE remote this Proxmox " +
 			"Datacenter Manager instance manages: listing, configuration, status, " +
-			"pending configuration, RRD metrics, lifecycle (start/shutdown/stop/resume), " +
+			"pending configuration, RRD metrics, lifecycle " +
+			"(start/shutdown/stop/reboot/reset/suspend/resume), configuration changes, " +
 			"snapshots, migration (in-cluster and cross-cluster), and guest firewall.",
 	}
 	cmd.AddCommand(newPveGuestSharedCmds(pveGuestQemu, pveQemuOps())...)
 	cmd.AddCommand(
-		newPveQemuResumeCmd(), newPveQemuMigratePreconditionsCmd(), newPveQemuMigrateCmd(), newPveQemuRemoteMigrateCmd(),
+		newPveQemuResumeCmd(), newPveQemuMigratePreconditionsCmd(), newPveQemuMigrateCmd(),
+		newPveQemuRemoteMigrateCmd(),
+		newPveQemuUpdateCmd(), newPveQemuRebootCmd(), newPveQemuResetCmd(), newPveQemuSuspendCmd(),
 	)
 	return cmd
 }
@@ -125,8 +128,10 @@ func pveQemuShutdown(ctx context.Context, deps *cli.Deps, remote, vmid string, n
 	return deps.PDM.Pve.CreateRemotesQemuShutdown(ctx, remote, vmid, params)
 }
 
-func pveQemuStop(ctx context.Context, deps *cli.Deps, remote, vmid string, node *string) (*json.RawMessage, error) {
-	params := &pdmpve.CreateRemotesQemuStopParams{}
+func pveQemuStop(
+	ctx context.Context, deps *cli.Deps, remote, vmid string, node *string, overrule *bool,
+) (*json.RawMessage, error) {
+	params := &pdmpve.CreateRemotesQemuStopParams{OverruleShutdown: overrule}
 	if node != nil {
 		params.Node = node
 	}
