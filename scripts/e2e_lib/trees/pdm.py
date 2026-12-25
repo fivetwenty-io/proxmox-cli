@@ -655,6 +655,91 @@ def _negative(ctx: Ctx) -> None:
 # live_covered=False and covered by unit tests instead.                       #
 # --------------------------------------------------------------------------- #
 def _defers(ctx: Ctx) -> None:
+    # changes to guests and nodes on managed remotes
+    ctx.defer("pve qemu update",
+              "rewrites a guest's configuration on a managed remote; covered by unit tests",
+              "pmx pdm pve qemu update pmx-cli-remote 100 --cores 2")
+    ctx.defer("pve qemu reboot",
+              "reboots a guest on a managed remote; covered by unit tests",
+              "pmx pdm pve qemu reboot pmx-cli-remote 100")
+    ctx.defer("pve lxc update",
+              "rewrites a guest's configuration on a managed remote; covered by unit tests",
+              "pmx pdm pve lxc update pmx-cli-remote 100 --cores 2")
+    ctx.defer("pve lxc reboot",
+              "reboots a guest on a managed remote; covered by unit tests",
+              "pmx pdm pve lxc reboot pmx-cli-remote 100")
+    ctx.defer("pve qemu reset",
+              "resets a VM on a managed remote; covered by unit tests",
+              "pmx pdm pve qemu reset pmx-cli-remote 100 --yes")
+    ctx.defer("pve qemu suspend",
+              "suspends a VM on a managed remote; covered by unit tests",
+              "pmx pdm pve qemu suspend pmx-cli-remote 100")
+    ctx.defer("pve bulk start",
+              "runs a bulk start on guests of a managed remote; covered by unit tests",
+              "pmx pdm pve bulk start pmx-cli-remote --vmid 100 --yes")
+    ctx.defer("pve bulk shutdown",
+              "runs a bulk shutdown on guests of a managed remote; covered by unit tests",
+              "pmx pdm pve bulk shutdown pmx-cli-remote --vmid 100 --yes")
+    ctx.defer("pve bulk hibernate",
+              "runs a bulk hibernate on guests of a managed remote; covered by unit tests",
+              "pmx pdm pve bulk hibernate pmx-cli-remote --vmid 100 --yes")
+    ctx.defer("pve bulk migrate",
+              "runs a bulk migrate on guests of a managed remote; covered by unit tests",
+              "pmx pdm pve bulk migrate pmx-cli-remote --vmid 100 --target-node pve2 --yes")
+    ctx.defer("pve node update",
+              "rewrites a remote node's notes; covered by unit tests",
+              "pmx pdm pve node update pmx-cli-remote pve1 --description e2e")
+    ctx.defer("pve node reboot",
+              "would reboot a real node; covered by unit tests",
+              "pmx pdm pve node reboot pmx-cli-remote pve1 --yes")
+    ctx.defer("pbs reboot",
+              "would reboot a real backup server; covered by unit tests",
+              "pmx pdm pbs reboot pmx-cli-remote --yes")
+    ctx.defer("pve node shutdown",
+              "would shutdown a real node; covered by unit tests",
+              "pmx pdm pve node shutdown pmx-cli-remote pve1 --yes")
+    ctx.defer("pbs shutdown",
+              "would shutdown a real backup server; covered by unit tests",
+              "pmx pdm pbs shutdown pmx-cli-remote --yes")
+
+    # reads that need a managed remote and are not yet part of the live sweep
+    ctx.defer("pbs resources",
+              "needs a reachable PBS remote; covered by unit tests",
+              "pmx pdm pbs resources pmx-cli-remote")
+    ctx.defer("pve node capabilities cpu",
+              "needs a reachable PVE remote; covered by unit tests",
+              "pmx pdm pve node capabilities cpu pmx-cli-remote pve1")
+    ctx.defer("pve node apt history",
+              "needs a reachable PVE remote; covered by unit tests",
+              "pmx pdm pve node apt history pmx-cli-remote node1")
+    ctx.defer("pve node apt termlog",
+              "needs a reachable PVE remote; covered by unit tests",
+              "pmx pdm pve node apt termlog pmx-cli-remote node1 --start-time 1793534400")
+    ctx.defer("pve node apt installed-changelog",
+              "needs a reachable PVE remote; covered by unit tests",
+              "pmx pdm pve node apt installed-changelog pmx-cli-remote node1 --name zfsutils-linux")
+    ctx.defer("pve node apt transaction-changelogs",
+              "needs a reachable PVE remote; covered by unit tests",
+              "pmx pdm pve node apt transaction-changelogs pmx-cli-remote node1 --start-time 1793534400")
+    ctx.defer("pve node apt update-changelogs",
+              "needs a reachable PVE remote; covered by unit tests",
+              "pmx pdm pve node apt update-changelogs pmx-cli-remote node1")
+    ctx.defer("pbs node apt history",
+              "needs a reachable PBS remote; covered by unit tests",
+              "pmx pdm pbs node apt history pmx-cli-remote node1")
+    ctx.defer("pbs node apt termlog",
+              "needs a reachable PBS remote; covered by unit tests",
+              "pmx pdm pbs node apt termlog pmx-cli-remote node1 --start-time 1793534400")
+    ctx.defer("pbs node apt installed-changelog",
+              "needs a reachable PBS remote; covered by unit tests",
+              "pmx pdm pbs node apt installed-changelog pmx-cli-remote node1 --name zfsutils-linux")
+    ctx.defer("pbs node apt transaction-changelogs",
+              "needs a reachable PBS remote; covered by unit tests",
+              "pmx pdm pbs node apt transaction-changelogs pmx-cli-remote node1 --start-time 1793534400")
+    ctx.defer("pbs node apt update-changelogs",
+              "needs a reachable PBS remote; covered by unit tests",
+              "pmx pdm pbs node apt update-changelogs pmx-cli-remote node1")
+
     # remotes
     ctx.defer("remote add", "registers a managed remote (stores credentials); covered by unit tests",
               "pmx pdm remote add pmx-cli-remote --hostname pve.example --fingerprint ... --token-id ... --token-secret ...")

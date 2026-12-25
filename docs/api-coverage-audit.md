@@ -175,6 +175,19 @@ These commands cover Proxmox Datacenter Manager endpoints that act on the Datace
 | PDM remotes | `pmx pdm remote status`, `pmx pdm remote task migrations`, `pmx pdm remote package-versions <remote>` | The status of each remote, the guest migration tasks, and the package versions on a remote's nodes |
 | PDM access | `pmx pdm user passwd <userid>`, `pmx pdm permission projection` | Password changes, and the effective privilege masks of the ticket session |
 | PDM Ceph | `/ceph/clusters/{cluster}/osd/{osdid}` (`GetClustersOsd`) | Index-only. The endpoint only lists the names of its child paths, so no command wraps it |
+### Proxmox Datacenter Manager remote operations added by the SDK 3.16 client bump
+
+These commands act on the PVE and PBS remotes of a Proxmox Datacenter Manager.
+
+| Area | Command added | What it exposes |
+|---|---|---|
+| Remote guest configuration | `pmx pdm pve qemu update`, `pmx pdm pve lxc update` | The CPU, memory, and general options, the name or hostname, tags, and notes, with `--delete` and `--digest`. The server rejects every other option |
+| Remote guest power | `pmx pdm pve qemu reboot\|reset\|suspend`, `pmx pdm pve lxc reboot`, and `--overrule-shutdown` on both `stop` commands | `suspend --todisk` hibernates the VM |
+| Remote bulk actions | `pmx pdm pve bulk start\|shutdown\|hibernate\|migrate` | One task on the remote for the guests listed in `--vmid` |
+| Remote nodes | `pmx pdm pve node update\|reboot\|shutdown`, `pmx pdm pbs reboot\|shutdown` | Node notes and node power, which asks for confirmation |
+| Remote reads | `pmx pdm pbs resources`, `pmx pdm pve node capabilities cpu` | The node and datastores of a PBS remote, and the CPU models of a PVE node |
+| Remote apt history | `apt {history,termlog,installed-changelog,transaction-changelogs,update-changelogs}` under `pmx pdm pve node` and `pmx pdm pbs node` | The package history and changelogs of a remote's node |
+| Remote index endpoints | `/pve/remotes/{remote}/bulk-action`, `.../bulk-action/guest`, `.../nodes/{node}/capabilities`, `.../capabilities/qemu` (`ListRemotesBulkAction`, `ListRemotesBulkActionGuest`, `ListRemotesNodesCapabilities`, `ListRemotesNodesCapabilitiesQemu`) | Index-only. They only list the names of their child paths, so no command wraps them |
 
 ## High-severity gaps (historical, resolved)
 
