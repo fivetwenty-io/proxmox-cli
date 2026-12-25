@@ -264,3 +264,38 @@ func TestResourceTopEntities_PreservesRankOrder(t *testing.T) {
 	require.Equal(t, "node-cpu", got[2]["metric"])
 	require.Equal(t, "node-memory", got[3]["metric"])
 }
+
+// resourceStatusFixture is a GET /resources/status response with one failed
+// remote.
+func resourceStatusFixture() map[string]any {
+	return map[string]any{
+		"remotes":        2,
+		"failed_remotes": 1,
+		"failed_remotes_list": []map[string]any{
+			{"name": "beta", "remote_type": "pve", "error": "unreachable"},
+		},
+		"qemu":             map[string]any{"running": 3, "stopped": 1, "template": 0, "unknown": 0},
+		"pve_memory_stats": map[string]any{"avail": 40, "total": 100, "used": 60},
+		"pve_cpu_stats":    map[string]any{"max": 16, "used": 2.5},
+	}
+}
+
+// TestResourceStatus_RendersFlattenedKeys asserts that `resource status`
+// renders each nested count and statistic as its own row.
+func TestResourceStatus_RendersFlattenedKeys(t *testing.T) {
+	f, pc := newFakeClient(t)
+	deps := depsFor(t, pc, output.FormatPlain, false)
+
+	f.HandleJSON("GET /api2/json/resources/status", resourceStatusFixture())
+
+	var buf bytes.Buffer
+	err := run(deps, &buf, newResourceStatusCmd(), "status")
+	require.NoError(t, err)
+
+	for _, want := range []string{
+		"qemu.running", "pve_memory_stats.used", "pve_cpu_stats.used", "2.5",
+		"failed_remotes", "unreachable",
+	} {
+		require.Contains(t, buf.String(), want)
+	}
+}

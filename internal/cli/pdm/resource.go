@@ -266,6 +266,28 @@ func newResourceLocationInfoCmd() *cobra.Command {
 	return cmd
 }
 
+// resourceStatusSingle flattens the status summary into one key per value, so
+// that each count and statistic is its own table row ("qemu.running",
+// "pve_memory_stats.used") instead of a nested JSON blob. Lists, such as the
+// failed remotes, stay as compact JSON.
+func resourceStatusSingle(fields map[string]any) map[string]string {
+	single := make(map[string]string, len(fields))
+
+	for key, value := range fields {
+		group, ok := value.(map[string]any)
+		if !ok {
+			single[key] = scalarString(value)
+			continue
+		}
+
+		for name, v := range group {
+			single[key+"."+name] = scalarString(v)
+		}
+	}
+
+	return single
+}
+
 // newResourceStatusCmd builds `pmx pdm resource status` — show the amount of
 // configured/seen resources by type (GET /resources/status).
 func newResourceStatusCmd() *cobra.Command {
@@ -275,9 +297,10 @@ func newResourceStatusCmd() *cobra.Command {
 		view   string
 	)
 	cmd := &cobra.Command{
-		Use:     "status",
-		Short:   "Show the amount of configured/seen resources by type",
-		Long:    "Show the amount of configured/seen resources by type (GET /resources/status).",
+		Use:   "status",
+		Short: "Show resource counts and utilization across managed remotes",
+		Long: "Show the number of configured and failed remotes, the node, guest, storage, datastore, and " +
+			"SDN zone counts by state, and the CPU, memory, and storage usage (GET /resources/status).",
 		Example: "  pmx pdm resource status",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -305,7 +328,7 @@ func newResourceStatusCmd() *cobra.Command {
 				return fmt.Errorf("decode resource status: %w", err)
 			}
 
-			res := output.Result{Single: stringMap(fields), Raw: fields}
+			res := output.Result{Single: resourceStatusSingle(fields), Raw: fields}
 			return deps.Out.Render(cmd.OutOrStdout(), res, deps.Format)
 		},
 	}
