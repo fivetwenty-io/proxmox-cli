@@ -93,14 +93,14 @@ swept clean before the next provisions.
 | `lab` | 34 | 4 | 1 | 0 | 0 | 28 | 1 | 0 |
 | `logs` | 1 | 1 | 0 | 0 | 0 | 0 | 0 | 0 |
 | `pbs` | 285 | 0 | 132 | 104 | 42 | 7 | 0 | 0 |
-| `pdm` | 260 | 0 | 145 | 59 | 54 | 2 | 0 | 0 |
+| `pdm` | 305 | 0 | 155 | 59 | 54 | 37 | 0 | 0 |
 | `pve` | 714 | 87 | 198 | 442 | 1 | 69 | 9 | 0 |
 | `rsync` | 1 | 0 | 0 | 1 | 0 | 0 | 0 | 0 |
 | `ssh` | 1 | 0 | 0 | 1 | 0 | 0 | 0 | 0 |
 | `version` | 3 | 2 | 1 | 0 | 0 | 0 | 0 | 0 |
-| **Total** | **1323** | **109** | **479** | **613** | **97** | **106** | **11** | **0** |
+| **Total** | **1368** | **109** | **489** | **613** | **97** | **141** | **11** | **0** |
 
-Leaf commands are counted from a walk of the built command tree (`pmx <tree> … --help`); each `create`/`delete` and `get`/`set` verb is its own leaf. Of **1323** leaves, **1206** are exercised by at least one live suite, **106** are deferred from the live suites (irreversible, interactive, or environment-bound — covered by unit tests), **11** are n/a by design, and **0** are not yet exercised by either suite — see [Uncovered leaves](#uncovered-leaves).
+Leaf commands are counted from a walk of the built command tree (`pmx <tree> … --help`); each `create`/`delete` and `get`/`set` verb is its own leaf. Of **1368** leaves, **1216** are exercised by at least one live suite, **141** are deferred from the live suites (irreversible, interactive, or environment-bound — covered by unit tests), **11** are n/a by design, and **0** are not yet exercised by either suite — see [Uncovered leaves](#uncovered-leaves).
 
 ## `api`
 
@@ -504,11 +504,14 @@ Leaf commands are counted from a walk of the built command tree (`pmx <tree> …
 | `pdm auto-install token ls` | ◑ | — |  |
 | `pdm auto-install token update` | — | ✓ |  |
 | `pdm ceph flags` | ◑ | — |  |
+| `pdm ceph flags-update` | — | — | deferred — changes the OSD flags of a real remote's Ceph cluster; covered by unit tests |
 | `pdm ceph fs` | ◑ | — |  |
 | `pdm ceph ls` | ◑ | — |  |
 | `pdm ceph mds` | ◑ | — |  |
 | `pdm ceph mgr` | ◑ | — |  |
 | `pdm ceph mon` | ◑ | — |  |
+| `pdm ceph osd in` | — | — | deferred — moves data on a real remote's Ceph cluster; covered by unit tests |
+| `pdm ceph osd out` | — | — | deferred — moves data on a real remote's Ceph cluster; covered by unit tests |
 | `pdm ceph osd-tree` | ◑ | — |  |
 | `pdm ceph pools` | ◑ | — |  |
 | `pdm ceph status` | ◑ | — |  |
@@ -528,6 +531,12 @@ Leaf commands are counted from a walk of the built command tree (`pmx <tree> …
 | `pdm config acme tos show` | ◑ | — |  |
 | `pdm config certificate show` | ◑ | — |  |
 | `pdm config certificate update` | — | ✓ |  |
+| `pdm config folder add` | — | — | deferred — creates a remote folder; covered by unit tests |
+| `pdm config folder delete` | — | — | deferred — removes a remote folder; covered by unit tests |
+| `pdm config folder ls` | ◑ | — |  |
+| `pdm config folder notes show` | ◑ | — |  |
+| `pdm config folder notes update` | — | — | deferred — replaces the notes of a folder; covered by unit tests |
+| `pdm config folder update` | — | — | deferred — changes a folder or moves remotes into it; covered by unit tests |
 | `pdm config notes show` | ◑ | — |  |
 | `pdm config notes update` | — | ✓ |  |
 | `pdm config view add` | — | ✓ |  |
@@ -537,10 +546,16 @@ Leaf commands are counted from a walk of the built command tree (`pmx <tree> …
 | `pdm config view update` | — | ✓ |  |
 | `pdm config webauthn show` | ◑ | — |  |
 | `pdm config webauthn update` | — | ✓ |  |
+| `pdm node access-log stats` | ◑ | — |  |
 | `pdm node apt changelog` | ◑ | — |  |
+| `pdm node apt history` | ◑ | — |  |
+| `pdm node apt installed-changelog` | ◑ | — |  |
 | `pdm node apt repositories` | ◑ | — |  |
 | `pdm node apt repository add` | — | ✓ |  |
 | `pdm node apt repository change` | — | ✓ |  |
+| `pdm node apt termlog` | ◑ | — |  |
+| `pdm node apt transaction-changelogs` | ◑ | — |  |
+| `pdm node apt update-changelogs` | ◑ | — |  |
 | `pdm node apt update-database` | — | ✓ |  |
 | `pdm node apt updates` | ◑ | — |  |
 | `pdm node apt versions` | ◑ | — |  |
@@ -565,8 +580,6 @@ Leaf commands are counted from a walk of the built command tree (`pmx <tree> …
 | `pdm node reboot` | — | · |  |
 | `pdm node report` | ◑ | — |  |
 | `pdm node rrddata` | ◑ | — |  |
-| `pdm node sdn vnet mac-vrf` | ◑ | — |  |
-| `pdm node sdn zone ip-vrf` | ◑ | — |  |
 | `pdm node shutdown` | — | · |  |
 | `pdm node status` | ◑ | — |  |
 | `pdm node subscription show` | ◑ | — |  |
@@ -583,21 +596,34 @@ Leaf commands are counted from a walk of the built command tree (`pmx <tree> …
 | `pdm pbs datastore rrddata` | ◑ | — |  |
 | `pdm pbs datastore snapshots` | ◑ | — |  |
 | `pdm pbs node apt changelog` | ◑ | — |  |
+| `pdm pbs node apt history` | — | — | deferred — needs a reachable PBS remote; covered by unit tests |
+| `pdm pbs node apt installed-changelog` | — | — | deferred — needs a reachable PBS remote; covered by unit tests |
 | `pdm pbs node apt repositories` | ◑ | — |  |
+| `pdm pbs node apt termlog` | — | — | deferred — needs a reachable PBS remote; covered by unit tests |
+| `pdm pbs node apt transaction-changelogs` | — | — | deferred — needs a reachable PBS remote; covered by unit tests |
+| `pdm pbs node apt update-changelogs` | — | — | deferred — needs a reachable PBS remote; covered by unit tests |
 | `pdm pbs node apt update-database` | — | · |  |
 | `pdm pbs node apt updates` | ◑ | — |  |
 | `pdm pbs node subscription` | ◑ | — |  |
 | `pdm pbs probe-tls` | — | · |  |
 | `pdm pbs realms` | — | · |  |
+| `pdm pbs reboot` | — | — | deferred — would reboot a real backup server; covered by unit tests |
 | `pdm pbs remote ls` | ◑ | — |  |
+| `pdm pbs resources` | — | — | deferred — needs a reachable PBS remote; covered by unit tests |
 | `pdm pbs rrddata` | ◑ | — |  |
 | `pdm pbs scan` | — | · |  |
+| `pdm pbs shutdown` | — | — | deferred — would shutdown a real backup server; covered by unit tests |
 | `pdm pbs status` | ◑ | — |  |
 | `pdm pbs task log` | ◑ | — |  |
 | `pdm pbs task ls` | ◑ | — |  |
 | `pdm pbs task status` | ◑ | — |  |
 | `pdm pbs task stop` | — | · |  |
 | `pdm permission ls` | ◑ | — |  |
+| `pdm permission projection` | ◑ | — |  |
+| `pdm pve bulk hibernate` | — | — | deferred — runs a bulk hibernate on guests of a managed remote; covered by unit tests |
+| `pdm pve bulk migrate` | — | — | deferred — runs a bulk migrate on guests of a managed remote; covered by unit tests |
+| `pdm pve bulk shutdown` | — | — | deferred — runs a bulk shutdown on guests of a managed remote; covered by unit tests |
+| `pdm pve bulk start` | — | — | deferred — runs a bulk start on guests of a managed remote; covered by unit tests |
 | `pdm pve cluster next-id` | ◑ | — |  |
 | `pdm pve cluster resources` | ◑ | — |  |
 | `pdm pve cluster status` | ◑ | — |  |
@@ -613,6 +639,7 @@ Leaf commands are counted from a walk of the built command tree (`pmx <tree> …
 | `pdm pve lxc ls` | ◑ | — |  |
 | `pdm pve lxc migrate` | — | · |  |
 | `pdm pve lxc pending` | ◑ | — |  |
+| `pdm pve lxc reboot` | — | — | deferred — reboots a guest on a managed remote; covered by unit tests |
 | `pdm pve lxc remote-migrate` | — | · |  |
 | `pdm pve lxc rrddata` | ◑ | — |  |
 | `pdm pve lxc shutdown` | — | · |  |
@@ -624,10 +651,17 @@ Leaf commands are counted from a walk of the built command tree (`pmx <tree> …
 | `pdm pve lxc start` | — | · |  |
 | `pdm pve lxc status` | ◑ | — |  |
 | `pdm pve lxc stop` | — | · |  |
+| `pdm pve lxc update` | — | — | deferred — rewrites a guest's configuration on a managed remote; covered by unit tests |
 | `pdm pve node apt changelog` | ◑ | — |  |
+| `pdm pve node apt history` | — | — | deferred — needs a reachable PVE remote; covered by unit tests |
+| `pdm pve node apt installed-changelog` | — | — | deferred — needs a reachable PVE remote; covered by unit tests |
 | `pdm pve node apt repositories` | ◑ | — |  |
+| `pdm pve node apt termlog` | — | — | deferred — needs a reachable PVE remote; covered by unit tests |
+| `pdm pve node apt transaction-changelogs` | — | — | deferred — needs a reachable PVE remote; covered by unit tests |
+| `pdm pve node apt update-changelogs` | — | — | deferred — needs a reachable PVE remote; covered by unit tests |
 | `pdm pve node apt update-database` | — | · |  |
 | `pdm pve node apt updates` | ◑ | — |  |
+| `pdm pve node capabilities cpu` | — | — | deferred — needs a reachable PVE remote; covered by unit tests |
 | `pdm pve node config` | ◑ | — |  |
 | `pdm pve node firewall options show` | ◑ | — |  |
 | `pdm pve node firewall options update` | — | · |  |
@@ -635,11 +669,14 @@ Leaf commands are counted from a walk of the built command tree (`pmx <tree> …
 | `pdm pve node firewall status` | ◑ | — |  |
 | `pdm pve node ls` | ◑ | — |  |
 | `pdm pve node network` | ◑ | — |  |
+| `pdm pve node reboot` | — | — | deferred — would reboot a real node; covered by unit tests |
 | `pdm pve node rrddata` | ◑ | — |  |
 | `pdm pve node sdn vnet mac-vrf` | ◑ | — |  |
 | `pdm pve node sdn zone ip-vrf` | ◑ | — |  |
+| `pdm pve node shutdown` | — | — | deferred — would shutdown a real node; covered by unit tests |
 | `pdm pve node status` | ◑ | — |  |
 | `pdm pve node subscription` | ◑ | — |  |
+| `pdm pve node update` | — | — | deferred — rewrites a remote node's notes; covered by unit tests |
 | `pdm pve options` | ◑ | — |  |
 | `pdm pve probe-tls` | — | · |  |
 | `pdm pve qemu config` | ◑ | — |  |
@@ -650,7 +687,9 @@ Leaf commands are counted from a walk of the built command tree (`pmx <tree> …
 | `pdm pve qemu migrate` | — | · |  |
 | `pdm pve qemu migrate-preconditions` | ◑ | — |  |
 | `pdm pve qemu pending` | ◑ | — |  |
+| `pdm pve qemu reboot` | — | — | deferred — reboots a guest on a managed remote; covered by unit tests |
 | `pdm pve qemu remote-migrate` | — | · |  |
+| `pdm pve qemu reset` | — | — | deferred — resets a VM on a managed remote; covered by unit tests |
 | `pdm pve qemu resume` | — | · |  |
 | `pdm pve qemu rrddata` | ◑ | — |  |
 | `pdm pve qemu shutdown` | — | · |  |
@@ -662,6 +701,8 @@ Leaf commands are counted from a walk of the built command tree (`pmx <tree> …
 | `pdm pve qemu start` | — | · |  |
 | `pdm pve qemu status` | ◑ | — |  |
 | `pdm pve qemu stop` | — | · |  |
+| `pdm pve qemu suspend` | — | — | deferred — suspends a VM on a managed remote; covered by unit tests |
+| `pdm pve qemu update` | — | — | deferred — rewrites a guest's configuration on a managed remote; covered by unit tests |
 | `pdm pve realms` | — | · |  |
 | `pdm pve remote ls` | ◑ | — |  |
 | `pdm pve scan` | — | · |  |
@@ -699,10 +740,13 @@ Leaf commands are counted from a walk of the built command tree (`pmx <tree> …
 | `pdm remote ls` | ◑ | — |  |
 | `pdm remote metric-collection status` | ◑ | — |  |
 | `pdm remote metric-collection trigger` | — | ✓ |  |
+| `pdm remote package-versions` | ◑ | — |  |
 | `pdm remote probe-certificate` | — | ✓ |  |
 | `pdm remote rrddata` | ◑ | — |  |
 | `pdm remote show` | ◑ | — |  |
+| `pdm remote status` | ◑ | — |  |
 | `pdm remote task ls` | ◑ | — |  |
+| `pdm remote task migrations` | ◑ | — |  |
 | `pdm remote task refresh` | — | ✓ |  |
 | `pdm remote task statistics` | ◑ | — |  |
 | `pdm remote update` | — | ✓ |  |
@@ -748,6 +792,7 @@ Leaf commands are counted from a walk of the built command tree (`pmx <tree> …
 | `pdm user add` | — | ✓ |  |
 | `pdm user delete` | — | ✓ |  |
 | `pdm user ls` | ◑ | — |  |
+| `pdm user passwd` | — | — | deferred — changes a password; covered by unit tests |
 | `pdm user show` | ◑ | — |  |
 | `pdm user update` | — | ✓ |  |
 

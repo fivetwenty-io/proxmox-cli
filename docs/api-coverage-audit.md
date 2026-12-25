@@ -175,6 +175,7 @@ These commands cover Proxmox Datacenter Manager endpoints that act on the Datace
 | PDM remotes | `pmx pdm remote status`, `pmx pdm remote task migrations`, `pmx pdm remote package-versions <remote>` | The status of each remote, the guest migration tasks, and the package versions on a remote's nodes |
 | PDM access | `pmx pdm user passwd <userid>`, `pmx pdm permission projection` | Password changes, and the effective privilege masks of the ticket session |
 | PDM Ceph | `/ceph/clusters/{cluster}/osd/{osdid}` (`GetClustersOsd`) | Index-only. The endpoint only lists the names of its child paths, so no command wraps it |
+
 ### Proxmox Datacenter Manager remote operations added by the SDK 3.16 client bump
 
 These commands act on the PVE and PBS remotes of a Proxmox Datacenter Manager.
