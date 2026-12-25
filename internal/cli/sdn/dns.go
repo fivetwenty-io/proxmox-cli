@@ -94,7 +94,7 @@ func newDnsCreateCmd() *cobra.Command {
 		Short: "Create an SDN DNS provider",
 		Long: "Create an SDN DNS provider (e.g. PowerDNS). The change is staged until " +
 			"`pmx pve sdn apply`. The --key value is a provider API key and is never echoed.",
-		Example: `  pmx pve sdn dns create powerdns1 --type powerdns --url https://dns.example.com --key '${DNS_API_KEY}'`,
+		Example: `  pmx pve sdn dns create powerdns1 --type powerdns --url https://dns.example.com --key "${DNS_API_KEY}"`,
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			deps := cli.GetDeps(cmd)

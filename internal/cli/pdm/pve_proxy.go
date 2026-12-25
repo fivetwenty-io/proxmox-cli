@@ -168,7 +168,7 @@ func newPveScanCmd() *cobra.Command {
 			"with the provided credentials and probing TLS on each returned node to check " +
 			"if a fingerprint is necessary (POST /pve/scan). The access token/password is " +
 			"never rendered by this command, even though the API echoes it back.",
-		Example: "  pmx pdm pve scan --hostname pve1.example.com --authid root@pam --token '${PVE_TOKEN_SECRET}'",
+		Example: "  pmx pdm pve scan --hostname pve1.example.com --authid root@pam --token \"${PVE_TOKEN_SECRET}\"",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			deps := cli.GetDeps(cmd)

@@ -488,7 +488,7 @@ func newSubscriptionSetCmd() *cobra.Command {
 		Use:     "set",
 		Short:   "Set the node's subscription key",
 		Long:    "Set (or replace) the Proxmox VE subscription key on the resolved node. Requires --yes.",
-		Example: `  pmx pve node subscription set --key '${PVE_SUBSCRIPTION_KEY}' --yes`,
+		Example: `  pmx pve node subscription set --key "${PVE_SUBSCRIPTION_KEY}" --yes`,
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			deps := cli.GetDeps(cmd)

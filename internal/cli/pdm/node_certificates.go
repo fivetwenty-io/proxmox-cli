@@ -115,7 +115,7 @@ func newNodeCertificateUploadCmd() *cobra.Command {
 			"the node's API certificate. The private key is sent to the API but never echoed " +
 			"back. Use --restart to reload the API proxy so the new certificate takes effect " +
 			"immediately.",
-		Example: `  pmx pdm node certificate upload pdm-01 --certificates '${PDM_CERT_PEM}' --key '${PDM_KEY_PEM}' --yes`,
+		Example: `  pmx pdm node certificate upload pdm-01 --certificates "${PDM_CERT_PEM}" --key "${PDM_KEY_PEM}" --yes`,
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			deps := cli.GetDeps(cmd)

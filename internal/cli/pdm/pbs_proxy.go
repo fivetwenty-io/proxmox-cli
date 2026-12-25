@@ -158,7 +158,7 @@ func newPbsScanCmd() *cobra.Command {
 		Long: "Scan the given connection info for PBS host information, checking login " +
 			"with the provided credentials (POST /pbs/scan). The access token/password " +
 			"is never rendered by this command, even though the API echoes it back.",
-		Example: `  pmx pdm pbs scan --hostname pbs-main.example.com --authid root@pam --token '${PBS_TOKEN}'`,
+		Example: `  pmx pdm pbs scan --hostname pbs-main.example.com --authid root@pam --token "${PBS_TOKEN}"`,
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			deps := cli.GetDeps(cmd)

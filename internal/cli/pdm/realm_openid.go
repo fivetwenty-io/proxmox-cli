@@ -302,7 +302,7 @@ func newRealmOpenidAddCmd() *cobra.Command {
 			"required; every other option is optional and only forwarded when " +
 			"explicitly set.",
 		Example: `  pmx pdm realm openid add company --issuer-url https://idp.example.com \
-    --client-id pdm-cli --client-key '${OPENID_CLIENT_SECRET}'`,
+    --client-id pdm-cli --client-key "${OPENID_CLIENT_SECRET}"`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			deps := cli.GetDeps(cmd)

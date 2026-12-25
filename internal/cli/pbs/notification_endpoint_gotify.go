@@ -192,7 +192,7 @@ func newNotifEndpointGotifyAddCmd() *cobra.Command {
 			"required; every other option is optional and only forwarded when " +
 			"explicitly set.",
 		Example: `  pmx pbs notification endpoint gotify add gotify-main \
-  --server https://gotify.example.com --token '${GOTIFY_TOKEN}'`,
+  --server https://gotify.example.com --token "${GOTIFY_TOKEN}"`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			deps := cli.GetDeps(cmd)
