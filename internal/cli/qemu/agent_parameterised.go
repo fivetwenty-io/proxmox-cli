@@ -249,7 +249,7 @@ func newAgentSetUserPasswordCmd() *cobra.Command {
 		Long: "Set the password for a user account inside the running guest. The " +
 			"password is read from stdin so it is never exposed in process arguments, " +
 			"shell history, or log files.",
-		Example: `  echo '${NEW_PASSWORD}' | pmx pve qemu agent set-user-password 100 --username alice --yes`,
+		Example: `  echo "$NEW_PASSWORD" | pmx pve qemu agent set-user-password 100 --username alice --yes`,
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			deps := cli.GetDeps(cmd)

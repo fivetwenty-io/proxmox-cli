@@ -405,7 +405,7 @@ func newUserPasswdCmd() *cobra.Command {
 			"their own password; the superuser may change any password. --password is " +
 			"required. --confirmation-password supplies the operator's current " +
 			"password, required unless logged in as root@pam.",
-		Example: "  pmx pbs user passwd alice@pbs --password '${NEW_PASSWORD}'",
+		Example: `  read -rs NEW_PASSWORD && pmx pbs user passwd alice@pbs --password "$NEW_PASSWORD"`,
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			deps := cli.GetDeps(cmd)

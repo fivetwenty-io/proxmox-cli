@@ -651,7 +651,7 @@ func newTapeDriveOpRestoreKeyCmd() *cobra.Command {
 		Long: "Restore an encryption key stored on the media currently loaded " +
 			"in a drive (POST /tape/drive/{drive}/restore-key). --password, the " +
 			"password the key was encrypted with, is required.",
-		Example: "  pmx pbs tape drive restore-key tape0 --password '${TAPE_KEY_PASSWORD}'",
+		Example: `  pmx pbs tape drive restore-key tape0 --password "$TAPE_KEY_PASSWORD"`,
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			deps := cli.GetDeps(cmd)

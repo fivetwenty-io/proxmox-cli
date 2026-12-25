@@ -73,7 +73,8 @@ func newUserPasswdCmd() *cobra.Command {
 			"current password without echo, or pipe them in as two lines. An empty current password " +
 			"is not sent.",
 		Example: `  pmx pdm user passwd alice@pdm
-  pmx pdm user passwd alice@pdm --password '${NEW_PASSWORD}'`,
+  printf '%s\n%s\n' "$NEW_PASSWORD" "$CURRENT_PASSWORD" | pmx pdm user passwd alice@pdm
+  pmx pdm user passwd alice@pdm --password "$NEW_PASSWORD"`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			deps := cli.GetDeps(cmd)

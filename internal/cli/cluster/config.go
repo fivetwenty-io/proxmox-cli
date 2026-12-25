@@ -186,7 +186,7 @@ func newConfigJoinAddCmd() *cobra.Command {
 			"authenticating with the peer's root password and verifying its certificate " +
 			"fingerprint. This changes cluster membership and quorum.",
 		Example: `  pmx pve cluster config join add --hostname pve1 --fingerprint AB:CD:EF:01:23:45:67:89 \
-  --password '${PVE_ROOT_PASSWORD}' --yes`,
+  --password "$PVE_ROOT_PASSWORD" --yes`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			deps := cli.GetDeps(cmd)

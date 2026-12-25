@@ -316,7 +316,7 @@ func newRealmAdAddCmd() *cobra.Command {
 			"(POST /config/access/ad). --server1 is required; every other option " +
 			"is optional and only forwarded when explicitly set.",
 		Example: `  pmx pdm realm ad add company --server1 ad1.example.com \
-    --base-dn "dc=example,dc=com" --bind-dn "cn=svc,dc=example,dc=com" --password '${AD_BIND_PASSWORD}'`,
+    --base-dn "dc=example,dc=com" --bind-dn "cn=svc,dc=example,dc=com" --password "$AD_BIND_PASSWORD"`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			deps := cli.GetDeps(cmd)

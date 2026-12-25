@@ -171,7 +171,7 @@ func newTapeKeyAddCmd() *cobra.Command {
 			"exported key file via --key (POST /config/tape-encryption-keys). " +
 			"--password is required. The response carries the new key's sha256 " +
 			"fingerprint, shown here; it is needed to reference the key afterward.",
-		Example: "  pmx pbs tape key add --password '${TAPE_KEY_PASSWORD}'",
+		Example: `  pmx pbs tape key add --password "$TAPE_KEY_PASSWORD"`,
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			deps := cli.GetDeps(cmd)
@@ -261,7 +261,7 @@ func newTapeKeyUpdateCmd() *cobra.Command {
 			"are always required by this endpoint; --password is the current " +
 			"password (omit it only with --force, which resets the passphrase using " +
 			"the root-only accessible key copy).",
-		Example: "  pmx pbs tape key update AB:CD:EF:01:23:45:67:89 --hint backup --new-password '${TAPE_KEY_NEW_PASSWORD}'",
+		Example: `  pmx pbs tape key update AB:CD:EF:01:23:45:67:89 --hint backup --new-password "$TAPE_KEY_NEW_PASSWORD"`,
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			deps := cli.GetDeps(cmd)

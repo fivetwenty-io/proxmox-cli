@@ -213,7 +213,7 @@ func newRemoteAddCmd() *cobra.Command {
 			"/config/remote). --host, --auth-id, and --password are required; " +
 			"every other option is optional and only forwarded when explicitly set.",
 		Example: `  pmx pbs remote add pbs-main --host pbs-main.example.com \
-  --auth-id root@pam --password '${REMOTE_PASSWORD}'`,
+  --auth-id root@pam --password "$REMOTE_PASSWORD"`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			deps := cli.GetDeps(cmd)
