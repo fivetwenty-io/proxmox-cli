@@ -57,6 +57,7 @@ func newPveCmd() *cobra.Command {
 			"  node                      config, network, RRD, APT, SDN VRFs\n" +
 			"  storage                   storage as each remote sees it\n" +
 			"  qemu, lxc                 guest operations through the proxy\n" +
+			"  bulk                      actions on many guests of one remote\n" +
 			"  task                      tasks running on the remotes\n" +
 			"  firewall                  cluster-level and node-level rules",
 	}
@@ -74,6 +75,7 @@ func newPveCmd() *cobra.Command {
 		newPveTaskCmd(),
 		newPveQemuCmd(),
 		newPveLxcCmd(),
+		newPveBulkCmd(),
 	)
 	return cmd
 }
