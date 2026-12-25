@@ -17,9 +17,10 @@ func newRemoteTaskMigrationsCmd() *cobra.Command {
 	var view string
 	cmd := &cobra.Command{
 		Use:   "migrations",
-		Short: "List guest migration tasks across the remotes",
-		Long: "List the guest migration tasks of the remotes, with the guest, the source, the " +
-			"target, and the task UPID. --view limits the list to a saved resource view.",
+		Short: "List running guest migrations across the remotes",
+		Long: "List the guest migrations that are running on the remotes, with the guest, the source, " +
+			"the target, and the task UPID. Finished migrations are not listed, so use " +
+			"'pdm remote task ls' to find them. --view limits the list to a saved resource view.",
 		Example: `  pmx pdm remote task migrations
   pmx pdm remote task migrations --view production`,
 		Args: cobra.NoArgs,
