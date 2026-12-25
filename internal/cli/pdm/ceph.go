@@ -19,19 +19,22 @@ import (
 func newCephCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "ceph",
-		Short: "Inspect Ceph clusters registered with managed remotes",
+		Short: "Inspect and control Ceph clusters registered with managed remotes",
 		Long: "List the Ceph clusters this Proxmox Datacenter Manager instance can audit, and " +
-			"inspect a cluster's status, summary, flags, file systems, daemons, OSD tree, and pools.",
+			"inspect a cluster's status, summary, flags, file systems, daemons, OSD tree, and pools. " +
+			"The global OSD flags can be changed, and OSDs can be marked in or out.",
 	}
 	cmd.AddCommand(
 		newCephLsCmd(),
 		newCephStatusCmd(),
 		newCephSummaryCmd(),
 		newCephFlagsCmd(),
+		newCephFlagsUpdateCmd(),
 		newCephFsCmd(),
 		newCephMdsCmd(),
 		newCephMgrCmd(),
 		newCephMonCmd(),
+		newCephOsdCmd(),
 		newCephOsdTreeCmd(),
 		newCephPoolsCmd(),
 	)
