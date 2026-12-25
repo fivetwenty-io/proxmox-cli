@@ -38,8 +38,23 @@ func generateInto(t *testing.T, dir string) map[string][]byte {
 	return got
 }
 
+// generatedPages is one run of the generator, shared by the tests that only
+// read its output. A run writes thousands of files, so repeating it for each
+// test takes minutes on a busy disk.
+var generatedPages map[string][]byte
+
+// generated returns the pages of a shared generator run. Callers must not
+// change them.
+func generated(t *testing.T) map[string][]byte {
+	t.Helper()
+	if generatedPages == nil {
+		generatedPages = generateInto(t, t.TempDir())
+	}
+	return generatedPages
+}
+
 func TestGenerate_Deterministic(t *testing.T) {
-	ga := generateInto(t, t.TempDir())
+	ga := generated(t)
 	gb := generateInto(t, t.TempDir())
 	require.Equal(t, len(ga), len(gb))
 	for name, ba := range ga {
@@ -53,12 +68,12 @@ func TestGenerate_Deterministic(t *testing.T) {
 // count (3145 pages as of this writing) so it still trips on that class of
 // bug without being brittle to small additions of new leaf commands.
 func TestGenerate_PageCountFloor(t *testing.T) {
-	got := generateInto(t, t.TempDir())
+	got := generated(t)
 	require.GreaterOrEqual(t, len(got), 2670, "expected full four-persona output (~3145 pages observed)")
 }
 
 func TestPersonaTrees_DifferCorrectly(t *testing.T) {
-	got := generateInto(t, t.TempDir())
+	got := generated(t)
 	require.Contains(t, got, "pmx.1")
 	require.Contains(t, got, "pmx-pve-qemu.1", "pmx persona must nest qemu under pve")
 	require.Contains(t, got, "pve-qemu.1", "pve persona must hoist qemu to root")
@@ -68,7 +83,7 @@ func TestPersonaTrees_DifferCorrectly(t *testing.T) {
 }
 
 func TestHiddenAndInternalCommandsAbsent(t *testing.T) {
-	got := generateInto(t, t.TempDir())
+	got := generated(t)
 	require.NotContains(t, got, "pmx-ctx.1", "hidden ctx alias must not be documented")
 	require.NotContains(t, got, "pmx-help.1", "auto help command must not be documented")
 	for name := range got {
@@ -77,7 +92,7 @@ func TestHiddenAndInternalCommandsAbsent(t *testing.T) {
 }
 
 func TestNoPageLeaksHostPathOrEnv(t *testing.T) {
-	got := generateInto(t, t.TempDir())
+	got := generated(t)
 	for name, b := range got {
 		s := string(b)
 		require.NotContains(t, s, "/Users/", "%s leaks a builder home path", name)
@@ -91,7 +106,7 @@ func TestRun_UnknownPersonaErrors(t *testing.T) {
 }
 
 func TestRootPages_RequiredSections(t *testing.T) {
-	got := generateInto(t, t.TempDir())
+	got := generated(t)
 	for _, page := range []string{"pmx.1", "pve.1", "pbs.1", "pdm.1"} {
 		s := string(got[page])
 		for _, section := range []string{"NAME", "SYNOPSIS", "DESCRIPTION", "OPTIONS",
@@ -102,7 +117,7 @@ func TestRootPages_RequiredSections(t *testing.T) {
 }
 
 func TestConfigPage_Generated(t *testing.T) {
-	got := generateInto(t, t.TempDir())
+	got := generated(t)
 	page := string(got["pmx-config.5"])
 	require.Regexp(t, `(?m)^\.TH `, page)
 	for _, key := range []string{"current-context", "contexts", "host", "product", "auth", "tls"} {
@@ -129,7 +144,7 @@ func TestEscapeAnglesText(t *testing.T) {
 // blackfriday reads "<vmid>" as inline HTML and drops it, collapsing the
 // synopsis to "pmx pve qemu agent   [flags]".
 func TestPlaceholdersSurviveManRendering(t *testing.T) {
-	got := generateInto(t, t.TempDir())
+	got := generated(t)
 
 	page := string(got["pmx-pve-qemu-agent.1"])
 	require.Contains(t, page, "pmx pve qemu agent <vmid|name> <command> [flags]")
@@ -149,7 +164,7 @@ func TestPlaceholdersSurviveManRendering(t *testing.T) {
 }
 
 func TestExitStatus_MatchesExitcodeConsts(t *testing.T) {
-	page := string(generateInto(t, t.TempDir())["pmx.1"])
+	page := string(generated(t)["pmx.1"])
 	for _, code := range []int{
 		exitcode.OK, exitcode.Generic, exitcode.BadArgs, exitcode.Infra,
 		exitcode.Auth, exitcode.NotFound, exitcode.Conflict, exitcode.TFARequired,
