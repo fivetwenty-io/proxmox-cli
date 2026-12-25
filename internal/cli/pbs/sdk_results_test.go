@@ -131,6 +131,25 @@ func TestEncKeyAdd_DoesNotEchoASuppliedKey(t *testing.T) {
 	}
 }
 
+func TestNodeAptHistory_MarksARunningTransaction(t *testing.T) {
+	payload := []any{
+		map[string]any{"start-time": 1790000100, "start-index": 0, "command-line": "apt-get install x", "running": true},
+		map[string]any{"start-time": 1790000000, "start-index": 0, "command-line": "apt-get upgrade"},
+	}
+
+	_, out, err := runApt(t, output.FormatTable, "history", payload)
+	require.NoError(t, err)
+	require.Contains(t, out, "running")
+
+	_, out, err = runApt(t, output.FormatJSON, "history", payload)
+	require.NoError(t, err)
+	require.Contains(t, out, `"running": true`)
+
+	_, out, err = runApt(t, output.FormatTable, "history", payload[1:])
+	require.NoError(t, err)
+	require.NotContains(t, out, "running")
+}
+
 func TestSyncPull_SendsRepeatedAndEmptyValues(t *testing.T) {
 	f, pc := newFakeClient(t)
 	var rec recordedRequest

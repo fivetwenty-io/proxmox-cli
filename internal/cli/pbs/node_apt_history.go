@@ -17,7 +17,7 @@ func newNodeAptHistoryCmd(nf *nodeFlags) *cobra.Command {
 		Short: "List the package transactions of the node",
 		Long: "List the APT transactions that ran on the node, newest first, with when each started " +
 			"and ended, the command line that ran it, a count of what it did to packages, and any " +
-			"error. --since and --until take a UNIX epoch or an RFC 3339 time. The START and INDEX " +
+			"error. END reads running while a transaction is still in progress. --since and --until take a UNIX epoch or an RFC 3339 time. The START and INDEX " +
 			"columns name a transaction for 'apt termlog' and 'apt transaction-changelogs', and the " +
 			"package list of each transaction is in the json and yaml output.",
 		Example: `  pmx pbs node apt history --limit 10
@@ -39,9 +39,33 @@ func newNodeAptHistoryCmd(nf *nodeFlags) *cobra.Command {
 		if err != nil {
 			return err
 		}
+		if err := markRunningTransactions(res.Rows, rawItemsOf(resp)); err != nil {
+			return err
+		}
 		return deps.Out.Render(cmd.OutOrStdout(), res, deps.Format)
 	}
 	return cmd
+}
+
+// markRunningTransactions writes "running" in the END cell of each transaction
+// that has no end time because it is still running. rows and raws are in the
+// same order.
+func markRunningTransactions(rows [][]string, raws []json.RawMessage) error {
+	const endColumn = 2
+
+	for i, raw := range raws {
+		var entry struct {
+			Running bool `json:"running"`
+		}
+		if err := json.Unmarshal(raw, &entry); err != nil {
+			return fmt.Errorf("decode apt history entry %d: %w", i, err)
+		}
+		if entry.Running {
+			rows[i][endColumn] = "running"
+		}
+	}
+
+	return nil
 }
 
 // newNodeAptTermlogCmd builds `pmx pbs node apt termlog` (GET /nodes/{node}/apt/termlog).
