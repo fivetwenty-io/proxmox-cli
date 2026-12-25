@@ -99,7 +99,8 @@ func newStopallCmd() *cobra.Command {
 		Use:   "stopall",
 		Short: "Stop all guests on the node",
 		Long: "Shut down every guest on the resolved node, or only those listed in --vmids. " +
-			"Requires --yes because it affects all guests by default.",
+			"A guest that is still running after the timeout is stopped hard; pass --force-stop=false to " +
+			"leave it running. Requires --yes because it affects all guests by default.",
 		Example: `  pmx pve node stopall --yes
   pmx pve node stopall --vmids 100,101,102 --yes`,
 		Args: cobra.NoArgs,
@@ -135,7 +136,8 @@ func newStopallCmd() *cobra.Command {
 	}
 	f := cmd.Flags()
 	f.StringVar(&vmids, "vmids", "", "comma-separated VMIDs to act on (default: all guests)")
-	f.BoolVar(&forceStop, "force-stop", false, "force a hard stop once the timeout elapses")
+	f.BoolVar(&forceStop, "force-stop", true,
+		"stop guests that are still running after the timeout; --force-stop=false leaves them running")
 	f.Int64Var(&timeout, "timeout", 0, "per-guest shutdown timeout in seconds")
 	f.Int64Var(&maxWorkers, "max-workers", 0, "maximum number of concurrent tasks")
 	f.BoolVarP(&yes, "yes", "y", false, "confirm the action without prompting")

@@ -156,10 +156,11 @@ func newBulkShutdownCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "shutdown",
 		Short: "Shut down guests across the cluster",
-		Long: "Gracefully shut down every guest in the cluster, or only those listed in " +
-			"--vmids. Requires --yes because it affects all guests by default. " + bulkWaitHelp,
+		Long: "Shut down every guest in the cluster, or only those listed in --vmids. A guest that is still " +
+			"running after the timeout is stopped hard; pass --force-stop=false to leave it running. " +
+			"Requires --yes because it affects all guests by default. " + bulkWaitHelp,
 		Example: `  pmx pve cluster bulk shutdown --yes
-  pmx pve cluster bulk shutdown --vmids 100,101 --force-stop --yes`,
+  pmx pve cluster bulk shutdown --vmids 100,101 --force-stop=false --yes`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			deps := cli.GetDeps(cmd)
@@ -195,7 +196,8 @@ func newBulkShutdownCmd() *cobra.Command {
 	f.StringVar(&vmids, "vmids", "", "comma-separated VMIDs to act on (default: all guests)")
 	f.Int64Var(&timeout, "timeout", 0, "per-guest shutdown timeout in seconds")
 	f.Int64Var(&maxWorkers, "max-workers", 0, "maximum number of concurrent tasks")
-	f.BoolVar(&forceStop, "force-stop", false, "force a hard stop once the timeout elapses")
+	f.BoolVar(&forceStop, "force-stop", true,
+		"stop guests that are still running after the timeout; --force-stop=false leaves them running")
 	f.BoolVarP(&yes, "yes", "y", false, "confirm the action without prompting")
 	return cmd
 }

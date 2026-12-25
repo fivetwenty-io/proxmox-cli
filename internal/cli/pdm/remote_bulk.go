@@ -21,7 +21,8 @@ func newPveBulkCmd() *cobra.Command {
 		Aliases: []string{"bulk-action"},
 		Short:   "Run guest power and migration actions on many guests of a PVE remote",
 		Long: "Start, shut down, hibernate, or migrate the listed guests of a PVE remote in one call. " +
-			"Each action asks for confirmation and runs as a task on the remote. " +
+			"Each action asks for confirmation and runs as a task on the remote, which needs " +
+			"pve-manager 9.0.13 or newer. " +
 			"Use `pmx pdm pve cluster resources <remote>` to see which guests exist.",
 	}
 	cmd.AddCommand(
@@ -76,9 +77,16 @@ func (b *pveBulkFlags) workers(cmd *cobra.Command) *int64 {
 	return nil
 }
 
+// bulkText is the wording of one bulk action.
+type bulkText struct {
+	verb   string // the action's name: start, shutdown, hibernate, or migrate
+	phrase string // the action as written in a sentence
+	detail string // what else the operator should know before confirming
+}
+
 // run confirms the action, sends it, and waits for the remote's task.
 func (b *pveBulkFlags) run(
-	cmd *cobra.Command, verb, remote string, send func(vms []int64) (*json.RawMessage, error),
+	cmd *cobra.Command, text bulkText, remote string, send func(vms []int64) (*json.RawMessage, error),
 ) error {
 	deps := cli.GetDeps(cmd)
 	vms, err := b.ids()
@@ -91,7 +99,8 @@ func (b *pveBulkFlags) run(
 	}
 	target := fmt.Sprintf("guests %s on PVE remote %q", strings.Join(ids, ", "), remote)
 
-	ok, err := cli.ConfirmDestructive(cmd, b.yes, verb+" "+target, fmt.Sprintf("Really %s %s?", verb, target))
+	action := text.phrase + " " + target + text.detail
+	ok, err := cli.ConfirmDestructive(cmd, b.yes, action, fmt.Sprintf("Really %s?", action))
 	if err != nil {
 		return err
 	}
@@ -101,13 +110,13 @@ func (b *pveBulkFlags) run(
 
 	resp, err := send(vms)
 	if err != nil {
-		return fmt.Errorf("bulk %s %s: %w", verb, target, err)
+		return fmt.Errorf("bulk %s of %s: %w", text.verb, target, err)
 	}
 	if resp == nil {
-		return fmt.Errorf("bulk %s %s: empty response from server", verb, target)
+		return fmt.Errorf("bulk %s of %s: empty response from server", text.verb, target)
 	}
 	return finishPveRemoteAsync(cmd, deps, remote, *resp,
-		fmt.Sprintf("Bulk %s of %s finished.", verb, target))
+		fmt.Sprintf("Bulk %s of %s finished.", text.verb, target))
 }
 
 func newPveBulkStartCmd() *cobra.Command {
@@ -119,7 +128,8 @@ func newPveBulkStartCmd() *cobra.Command {
 		Example: "  pmx pdm pve bulk start pve-main --vmid 100,101 --yes",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return b.run(cmd, "start", args[0], func(vms []int64) (*json.RawMessage, error) {
+			text := bulkText{verb: "start", phrase: "start"}
+			return b.run(cmd, text, args[0], func(vms []int64) (*json.RawMessage, error) {
 				return cli.GetDeps(cmd).PDM.Pve.CreateRemotesBulkActionGuestStart(cmd.Context(), args[0],
 					&pdmpve.CreateRemotesBulkActionGuestStartParams{Vms: vms, MaxWorkers: b.workers(cmd)})
 			})
@@ -136,13 +146,20 @@ func newPveBulkShutdownCmd() *cobra.Command {
 		forceStop bool
 	)
 	cmd := &cobra.Command{
-		Use:     "shutdown <remote>",
-		Short:   "Shut down guests of a PVE remote",
-		Long:    "Gracefully shut down the guests listed in --vmid. It asks for confirmation. " + pveBulkWaitHelp,
-		Example: "  pmx pdm pve bulk shutdown pve-main --vmid 100,101 --force-stop --yes",
+		Use:   "shutdown <remote>",
+		Short: "Shut down guests of a PVE remote",
+		Long: "Shut down the guests listed in --vmid. A guest that is still running after its timeout, 180 " +
+			"seconds unless its startup settings or --timeout say otherwise, is stopped hard; pass " +
+			"--force-stop=false to leave it running. It asks for confirmation. " + pveBulkWaitHelp,
+		Example: "  pmx pdm pve bulk shutdown pve-main --vmid 100,101 --force-stop=false --yes",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return b.run(cmd, "shutdown", args[0], func(vms []int64) (*json.RawMessage, error) {
+			text := bulkText{verb: "shutdown", phrase: "shut down",
+				detail: ", stopping those still running after the timeout"}
+			if !forceStop {
+				text.detail = ""
+			}
+			return b.run(cmd, text, args[0], func(vms []int64) (*json.RawMessage, error) {
 				params := &pdmpve.CreateRemotesBulkActionGuestShutdownParams{Vms: vms, MaxWorkers: b.workers(cmd)}
 				if cmd.Flags().Changed("timeout") {
 					params.Timeout = &timeout
@@ -157,7 +174,8 @@ func newPveBulkShutdownCmd() *cobra.Command {
 	b.register(cmd)
 	cmd.Flags().Int64Var(&timeout, "timeout", 0,
 		"seconds to wait for a guest to shut down, if its startup settings set no timeout")
-	cmd.Flags().BoolVar(&forceStop, "force-stop", false, "stop guests that do not shut down within the timeout")
+	cmd.Flags().BoolVar(&forceStop, "force-stop", true,
+		"stop guests that are still running after the timeout; --force-stop=false leaves them running")
 	return cmd
 }
 
@@ -166,12 +184,14 @@ func newPveBulkHibernateCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "hibernate <remote>",
 		Short: "Hibernate VMs of a PVE remote",
-		Long: "Save the memory of the VMs listed in --vmid to disk and stop them. Containers cannot be " +
-			"hibernated. It asks for confirmation. " + pveBulkWaitHelp,
+		Long: "Save the memory of the VMs listed in --vmid to disk and stop them. Containers and guests that " +
+			"are not running are skipped, and VMs managed by HA are refused. " +
+			"It asks for confirmation. " + pveBulkWaitHelp,
 		Example: "  pmx pdm pve bulk hibernate pve-main --vmid 100,101 --yes",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return b.run(cmd, "hibernate", args[0], func(vms []int64) (*json.RawMessage, error) {
+			text := bulkText{verb: "hibernate", phrase: "hibernate"}
+			return b.run(cmd, text, args[0], func(vms []int64) (*json.RawMessage, error) {
 				return cli.GetDeps(cmd).PDM.Pve.CreateRemotesBulkActionGuestHibernate(cmd.Context(), args[0],
 					&pdmpve.CreateRemotesBulkActionGuestHibernateParams{Vms: vms, MaxWorkers: b.workers(cmd)})
 			})
@@ -196,7 +216,11 @@ func newPveBulkMigrateCmd() *cobra.Command {
 		Example: "  pmx pdm pve bulk migrate pve-main --vmid 100,101 --target-node pve2 --online --yes",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return b.run(cmd, "migrate", args[0], func(vms []int64) (*json.RawMessage, error) {
+			text := bulkText{verb: "migrate", phrase: "migrate", detail: fmt.Sprintf(" to node %q", target)}
+			if online {
+				text.detail += ", online"
+			}
+			return b.run(cmd, text, args[0], func(vms []int64) (*json.RawMessage, error) {
 				params := &pdmpve.CreateRemotesBulkActionGuestMigrateParams{
 					Vms: vms, MaxWorkers: b.workers(cmd), Target: target,
 				}
