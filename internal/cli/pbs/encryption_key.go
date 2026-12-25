@@ -111,7 +111,11 @@ func newEncKeyAddCmd() *cobra.Command {
 		Long: "Create a new datastore encryption key, or register an existing " +
 			"one, under <id> (POST /config/encryption-keys). Pass --key to " +
 			"register an existing key instead of generating a new one; the " +
-			"required key material format/encoding is defined by PBS, not this CLI.",
+			"required key material format/encoding is defined by PBS, not this CLI. " +
+			"The output shows the new key's ID and fingerprint. When the server " +
+			"generates the key, the output also holds the secret key, and this is the " +
+			"only time the API returns it, so save it somewhere safe. A key passed " +
+			"with --key is not printed again.",
 		Example: "  pmx pbs encryption-key add mykey",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -123,17 +127,46 @@ func newEncKeyAddCmd() *cobra.Command {
 				params.Key = new(key)
 			}
 
-			err := deps.PBS.Config.CreateEncryptionKeys(cmd.Context(), params)
+			resp, err := deps.PBS.Config.CreateEncryptionKeys(cmd.Context(), params)
+			if cli.IsEmptyDataResponse(err) {
+				res := output.Result{Message: fmt.Sprintf("Encryption key %q created.", id)}
+				return deps.Out.Render(cmd.OutOrStdout(), res, deps.Format)
+			}
 			if err != nil {
 				return fmt.Errorf("create encryption key %q: %w", id, err)
 			}
 
-			res := output.Result{Message: fmt.Sprintf("Encryption key %q created.", id)}
+			res, err := encKeyCreateResult(id, resp, !cmd.Flags().Changed("key"))
+			if err != nil {
+				return fmt.Errorf("create encryption key %q: %w", id, err)
+			}
 			return deps.Out.Render(cmd.OutOrStdout(), res, deps.Format)
 		},
 	}
 	cmd.Flags().StringVar(&key, "key", "", "use this existing key instead of generating a new one")
 	return cmd
+}
+
+// encKeyCreateResult renders the reply to a key creation. The reply carries the
+// secret key, and no other endpoint returns it, so it is shown when the server
+// generated it. A key the caller supplied is already in their hands, so it is
+// dropped from both the table and the structured output.
+func encKeyCreateResult(
+	id string, resp *pbsconfig.CreateEncryptionKeysResponse, generated bool,
+) (output.Result, error) {
+	fields, err := flattenToMap(resp)
+	if err != nil {
+		return output.Result{}, err
+	}
+
+	single := map[string]string{"id": id, "fingerprint": pbsFormatOptionalString(resp.Fingerprint)}
+	if generated {
+		single["key"] = resp.Data
+	} else {
+		delete(fields, "data")
+	}
+
+	return output.Result{Single: single, Raw: fields}, nil
 }
 
 // newEncKeyDeleteCmd builds `pmx pbs encryption-key delete <id>` — remove a

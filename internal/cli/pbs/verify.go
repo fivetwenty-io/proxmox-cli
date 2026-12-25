@@ -564,12 +564,10 @@ func newVerifyJobRunCmd() *cobra.Command {
 		Use:   "run <id>",
 		Short: "Manually trigger a scheduled verification job",
 		Long: "Immediately run a configured verification job (POST " +
-			"/admin/verify/{id}/run). This endpoint reports only success or " +
-			"failure, not a task UPID, so the command always completes " +
-			"synchronously and --async has no effect here.",
-		Example:     "  pmx pbs verify job run weekly-verify",
-		Annotations: map[string]string{cli.AnnotationNoWaitBound: "true"},
-		Args:        cobra.ExactArgs(1),
+			"/admin/verify/{id}/run). Runs as an asynchronous task; the command " +
+			"blocks until it finishes unless --async is set. " + cli.WaitBoundHelp,
+		Example: "  pmx pbs verify job run weekly-verify",
+		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			deps := cli.GetDeps(cmd)
 			id := args[0]
@@ -577,13 +575,12 @@ func newVerifyJobRunCmd() *cobra.Command {
 				return fmt.Errorf("job id must not be empty")
 			}
 
-			err := deps.PBS.Admin.CreateVerifyRun(cmd.Context(), id)
+			resp, err := deps.PBS.Admin.CreateVerifyRun(cmd.Context(), id)
 			if err != nil {
 				return fmt.Errorf("run verify job %q: %w", id, err)
 			}
 
-			res := output.Result{Message: fmt.Sprintf("Verify job %q started.", id)}
-			return deps.Out.Render(cmd.OutOrStdout(), res, deps.Format)
+			return finishAsync(cmd, deps, *resp, fmt.Sprintf("Verify job %q finished.", id))
 		},
 	}
 	return cmd

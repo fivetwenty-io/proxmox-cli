@@ -545,3 +545,23 @@ func TestPveGuestFirewallRules_PreservesServerOrder(t *testing.T) {
 		})
 	}
 }
+
+// TestPveQemuConfig_OmitsUnsetNumaSlots asserts that only the NUMA slots the
+// guest defines appear in the configuration.
+func TestPveQemuConfig_OmitsUnsetNumaSlots(t *testing.T) {
+	f, pc := newFakeClient(t)
+	deps := depsFor(t, pc, output.FormatJSON, false)
+
+	f.HandleJSON("GET /api2/json/pve/remotes/cluster1/qemu/104/config", map[string]any{
+		"digest": "abc", "numa": 1, "numa_array1": "cpus=0-1,memory=1024",
+	})
+
+	var buf bytes.Buffer
+	require.NoError(t, run(deps, &buf, newPveGuestConfigCmd(pveGuestQemu), "config", "cluster1", "104"))
+
+	var got map[string]any
+	require.NoError(t, json.Unmarshal(buf.Bytes(), &got))
+	require.Equal(t, "cpus=0-1,memory=1024", got["numa_array1"])
+	require.NotContains(t, got, "numa_array0")
+	require.NotContains(t, got, "numa_array7")
+}

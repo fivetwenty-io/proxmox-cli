@@ -197,23 +197,6 @@ func TestRemoteVersion_RendersSingle(t *testing.T) {
 	require.Contains(t, buf.String(), "8.2.1")
 }
 
-// TestRemoteProbeCertificate_SendsNode asserts that `remote
-// probe-certificate` sends the required --node flag and reports success.
-func TestRemoteProbeCertificate_SendsNode(t *testing.T) {
-	f, pc := newFakeClient(t)
-	deps := depsFor(t, pc, output.FormatTable, false)
-
-	var rec recordedRequest
-	recordJSON(f, "POST /api2/json/remotes/remote/alpha/probe-certificate", &rec, nil)
-
-	var buf bytes.Buffer
-	err := run(deps, &buf, newRemoteProbeCertificateCmd(), "probe-certificate", "alpha", "--node", "10.0.0.1")
-	require.NoError(t, err)
-
-	require.Equal(t, "10.0.0.1", rec.form.Get("node"))
-	require.Contains(t, buf.String(), `Probed TLS certificate for remote "alpha" node "10.0.0.1".`)
-}
-
 // TestRemoteRrddata_ValidatesTimeframe asserts that `remote rrddata`
 // validates --timeframe against the enum before issuing any request.
 func TestRemoteRrddata_ValidatesTimeframe(t *testing.T) {

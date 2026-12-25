@@ -62,8 +62,13 @@ func wrap(ctor func() *cobra.Command) cli.GroupFactory {
 
 // finishAsync renders the outcome of an asynchronous PBS task. When deps.Async
 // is set it prints the UPID immediately; otherwise it blocks until the task
-// completes and prints msg. The raw response carries the UPID JSON string.
+// completes and prints msg. The raw response carries the UPID JSON string; a
+// reply that is empty, null, or "" means the server started no task.
 func finishAsync(cmd *cobra.Command, deps *cli.Deps, raw json.RawMessage, msg string) error {
+	if len(raw) == 0 {
+		raw = json.RawMessage("null")
+	}
+
 	upid, err := apiclient.UPIDFromRaw(raw)
 	if errors.Is(err, apiclient.ErrNoTask) {
 		// The endpoint did the work synchronously and returned no task handle —

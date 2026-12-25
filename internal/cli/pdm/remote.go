@@ -213,7 +213,7 @@ func newRemoteLsCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			deps := cli.GetDeps(cmd)
 
-			resp, err := deps.PDM.Remotes.ListRemote(cmd.Context())
+			resp, err := deps.PDM.Remotes.ListRemote(cmd.Context(), nil)
 			if err != nil {
 				return fmt.Errorf("list remotes: %w", err)
 			}
@@ -550,9 +550,7 @@ func newRemoteVersionCmd() *cobra.Command {
 // newRemoteProbeCertificateCmd builds `pmx pdm remote probe-certificate
 // <id>` — re-probe a configured node's TLS certificate without using the
 // pinned fingerprint, to detect rotation (POST
-// /remotes/remote/{id}/probe-certificate). The endpoint carries no response
-// data of its own (its API schema declares a "null" return type); it only
-// reports success or the connection error encountered while probing.
+// /remotes/remote/{id}/probe-certificate).
 func newRemoteProbeCertificateCmd() *cobra.Command {
 	var node string
 	cmd := &cobra.Command{
@@ -561,7 +559,8 @@ func newRemoteProbeCertificateCmd() *cobra.Command {
 		Long: "Re-probe a configured node's TLS certificate without using the pinned " +
 			"fingerprint, to detect a rotated certificate (POST " +
 			"/remotes/remote/{id}/probe-certificate). This never modifies the remote's " +
-			"stored configuration; it only reports whether the probe succeeded.",
+			"stored configuration. It shows whether the certificate is trusted and, when it " +
+			"isn't, the certificate details and fingerprint.",
 		Example: "  pmx pdm remote probe-certificate pve-main --node pve1",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -570,13 +569,17 @@ func newRemoteProbeCertificateCmd() *cobra.Command {
 
 			params := &pdmremotes.CreateRemoteProbeCertificateParams{Node: node}
 
-			err := deps.PDM.Remotes.CreateRemoteProbeCertificate(cmd.Context(), id, params)
+			resp, err := deps.PDM.Remotes.CreateRemoteProbeCertificate(cmd.Context(), id, params)
 			if err != nil {
 				return fmt.Errorf("probe certificate for remote %q node %q: %w", id, node, err)
 			}
+			if resp == nil {
+				return fmt.Errorf("probe certificate for remote %q node %q: empty response from server", id, node)
+			}
 
-			res := output.Result{
-				Message: fmt.Sprintf("Probed TLS certificate for remote %q node %q.", id, node),
+			res, err := probeResult(*resp)
+			if err != nil {
+				return fmt.Errorf("probe certificate for remote %q node %q: %w", id, node, err)
 			}
 			return deps.Out.Render(cmd.OutOrStdout(), res, deps.Format)
 		},

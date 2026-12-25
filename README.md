@@ -942,7 +942,7 @@ instead of through a PDM instance.
 | `tfa` | Manage user two-factor authentication entries | `ls`, `show`, `update`, `delete` |
 | `realm` | Manage authentication realms | `ls`, `sync`, `ad`, `ldap`, `openid`, `pam`, `pdm` |
 | `config` | Manage this instance's own host configuration | `acme`, `certificate`, `notes`, `view`, `webauthn` |
-| `node` | Administer this instance's own node(s) | `ls`, `status`, `reboot`, `shutdown`, `config`, `dns`, `time`, `journal`, `syslog`, `report`, `rrddata`, `network`, `apt`, `certificate`, `task`, `sdn`, `subscription` |
+| `node` | Administer this instance's own node(s) | `ls`, `status`, `reboot`, `shutdown`, `config`, `dns`, `time`, `journal`, `syslog`, `report`, `rrddata`, `network`, `apt`, `certificate`, `task`, `subscription` |
 | `auto-install` | Manage automated installations, prepared answers, and tokens | `installation`, `prepared`, `token` |
 | `pbs` | Proxy operations against managed PBS remotes | `remote`, `scan`, `probe-tls`, `realms`, `status`, `rrddata`, `datastore`, `node`, `task` |
 | `pve` | Proxy operations against managed PVE remotes | `remote`, `scan`, `probe-tls`, `realms`, `options`, `updates`, `cluster`, `firewall`, `node`, `storage`, `task`, `qemu`, `lxc` |

@@ -522,8 +522,8 @@ func TestDatastoreUsage_ServerError(t *testing.T) {
 func TestDatastoreRrd_RendersRawData(t *testing.T) {
 	f, pc := newFakeClient(t)
 	var rec recordedRequest
-	recordJSON(f, "GET "+fmt.Sprintf(pathAdminRrdFmt, "store1"), &rec, map[string]any{
-		"time": 1700000000, "total": 1000, "used": 500,
+	recordJSON(f, "GET "+fmt.Sprintf(pathAdminRrdFmt, "store1"), &rec, []map[string]any{
+		{"time": 1700000000, "total": 1000, "used": 500},
 	})
 
 	var buf bytes.Buffer

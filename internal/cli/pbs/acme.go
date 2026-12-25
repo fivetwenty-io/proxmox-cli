@@ -210,13 +210,12 @@ func newAcmeAccountAddCmd() *cobra.Command {
 				params.TosUrl = new(tosUrl)
 			}
 
-			err := deps.PBS.Config.CreateAcmeAccount(cmd.Context(), params)
+			resp, err := deps.PBS.Config.CreateAcmeAccount(cmd.Context(), params)
 			if err != nil {
 				return fmt.Errorf("register acme account %q: %w", name, err)
 			}
 
-			res := output.Result{Message: fmt.Sprintf("ACME account %q registered.", name)}
-			return deps.Out.Render(cmd.OutOrStdout(), res, deps.Format)
+			return finishAsync(cmd, deps, *resp, fmt.Sprintf("ACME account %q registered.", name))
 		},
 	}
 	f := cmd.Flags()
@@ -237,7 +236,8 @@ func newAcmeAccountUpdateCmd() *cobra.Command {
 		Use:   "update <name>",
 		Short: "Update an ACME account's contact addresses",
 		Long: "Update the contact email addresses registered with an ACME account (PUT " +
-			"/config/acme/account/{name}).",
+			"/config/acme/account/{name}). Runs as an asynchronous task; the command blocks " +
+			"until it finishes unless --async is set. " + cli.WaitBoundHelp,
 		Example: "  pmx pbs acme account update my-account --contact admin@example.com",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -257,13 +257,12 @@ func newAcmeAccountUpdateCmd() *cobra.Command {
 				params.Contact = new(contact)
 			}
 
-			err := deps.PBS.Config.UpdateAcmeAccount(cmd.Context(), name, params)
+			resp, err := deps.PBS.Config.UpdateAcmeAccount(cmd.Context(), name, params)
 			if err != nil {
 				return fmt.Errorf("update acme account %q: %w", name, err)
 			}
 
-			res := output.Result{Message: fmt.Sprintf("ACME account %q updated.", name)}
-			return deps.Out.Render(cmd.OutOrStdout(), res, deps.Format)
+			return finishAsync(cmd, deps, *resp, fmt.Sprintf("ACME account %q updated.", name))
 		},
 	}
 	cmd.Flags().StringVar(&contact, "contact", "", "comma-separated list of contact email addresses")
@@ -283,7 +282,8 @@ func newAcmeAccountDeleteCmd() *cobra.Command {
 		Long: "Deactivate an ACME account with its provider and remove its local " +
 			"configuration (DELETE /config/acme/account/{name}). --force removes the " +
 			"local configuration even if the provider refuses the deactivation request. " +
-			"This is destructive: pass --yes/-y to confirm.",
+			"Runs as an asynchronous task; the command blocks until it finishes unless --async " +
+			"is set. " + cli.WaitBoundHelp + " This is destructive: pass --yes/-y to confirm.",
 		Example: "  pmx pbs acme account delete my-account --yes",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -301,13 +301,12 @@ func newAcmeAccountDeleteCmd() *cobra.Command {
 				params.Force = new(force)
 			}
 
-			err := deps.PBS.Config.DeleteAcmeAccount(cmd.Context(), name, params)
+			resp, err := deps.PBS.Config.DeleteAcmeAccount(cmd.Context(), name, params)
 			if err != nil {
 				return fmt.Errorf("deactivate acme account %q: %w", name, err)
 			}
 
-			res := output.Result{Message: fmt.Sprintf("ACME account %q deactivated.", name)}
-			return deps.Out.Render(cmd.OutOrStdout(), res, deps.Format)
+			return finishAsync(cmd, deps, *resp, fmt.Sprintf("ACME account %q deactivated.", name))
 		},
 	}
 	cmd.Flags().BoolVar(&force, "force", false, "remove local account data even if the provider refuses deactivation")

@@ -467,21 +467,23 @@ func newNodeNetworkRevertCmd(nf *nodeFlags) *cobra.Command {
 // staged network changes (PUT /nodes/{node}/network, requires ifupdown2).
 func newNodeNetworkApplyCmd(nf *nodeFlags) *cobra.Command {
 	return &cobra.Command{
-		Use:     "apply",
-		Short:   "Reload the network configuration, activating staged changes",
-		Long:    "Reload the network configuration (requires ifupdown2), activating every staged change.",
+		Use:   "apply",
+		Short: "Reload the network configuration, activating staged changes",
+		Long: "Reload the network configuration (requires ifupdown2), activating every staged change. " +
+			"Runs as an asynchronous task; the command blocks until it finishes unless --async is " +
+			"set. " + cli.WaitBoundHelp,
 		Example: "  pmx pbs node network apply",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			deps := cli.GetDeps(cmd)
 
-			err := deps.PBS.Nodes.UpdateNetwork(cmd.Context(), nf.node)
+			resp, err := deps.PBS.Nodes.UpdateNetwork(cmd.Context(), nf.node)
 			if err != nil {
 				return fmt.Errorf("reload network configuration on node %q: %w", nf.node, err)
 			}
 
-			res := output.Result{Message: fmt.Sprintf("Network configuration on node %q reloaded.", nf.node)}
-			return deps.Out.Render(cmd.OutOrStdout(), res, deps.Format)
+			return finishAsync(cmd, deps, *resp,
+				fmt.Sprintf("Network configuration on node %q reloaded.", nf.node))
 		},
 	}
 }

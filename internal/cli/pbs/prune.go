@@ -755,14 +755,13 @@ func newPruneJobRunCmd() *cobra.Command {
 		Use:   "run <id>",
 		Short: "Manually trigger a scheduled prune job",
 		Long: "Immediately run a configured prune job (POST /admin/prune/{id}/run). " +
-			"This endpoint reports only success or failure, not a task UPID, so the " +
-			"command always completes synchronously and --async has no effect here.\n\n" +
+			"Runs as an asynchronous task; the command blocks until it finishes unless " +
+			"--async is set. " + cli.WaitBoundHelp + "\n\n" +
 			"The job deletes snapshots for good and has no dry-run form, so the command " +
 			"asks for confirmation. On a terminal it prompts, and anywhere else it " +
 			"refuses unless --yes/-y is passed.",
-		Example:     `  pmx pbs prune job run daily-prune --yes`,
-		Annotations: map[string]string{cli.AnnotationNoWaitBound: "true"},
-		Args:        cobra.ExactArgs(1),
+		Example: `  pmx pbs prune job run daily-prune --yes`,
+		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			deps := cli.GetDeps(cmd)
 			id := args[0]
@@ -781,13 +780,12 @@ func newPruneJobRunCmd() *cobra.Command {
 				return deps.Out.Render(cmd.OutOrStdout(), output.Result{Message: "Aborted."}, deps.Format)
 			}
 
-			err = deps.PBS.Admin.CreatePruneRun(cmd.Context(), id)
+			resp, err := deps.PBS.Admin.CreatePruneRun(cmd.Context(), id)
 			if err != nil {
 				return fmt.Errorf("run prune job %q: %w", id, err)
 			}
 
-			res := output.Result{Message: fmt.Sprintf("Prune job %q started.", id)}
-			return deps.Out.Render(cmd.OutOrStdout(), res, deps.Format)
+			return finishAsync(cmd, deps, *resp, fmt.Sprintf("Prune job %q finished.", id))
 		},
 	}
 	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "confirm running the job without prompting")

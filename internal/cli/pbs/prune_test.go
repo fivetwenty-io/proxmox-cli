@@ -412,7 +412,7 @@ func TestPruneJobRun_RunsJob(t *testing.T) {
 
 	require.Equal(t, http.MethodPost, rec.method)
 	require.Equal(t, pruneAdminListPath+"/"+pruneJobID+"/run", rec.path)
-	require.Contains(t, buf.String(), "Prune job \"job1\" started.")
+	require.Contains(t, buf.String(), "Prune job \"job1\" finished.")
 }
 
 func TestPruneJobRun_SurfacesAPIError(t *testing.T) {

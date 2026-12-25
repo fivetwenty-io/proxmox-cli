@@ -150,7 +150,7 @@ func TestPruneJobRun_Confirmation(t *testing.T) {
 		require.NoError(t, out.err)
 		require.Equal(t, 1, out.calls)
 		require.Contains(t, out.stderr, `Run prune job "job1"?`)
-		require.Contains(t, out.stdout, `Prune job "job1" started.`)
+		require.Contains(t, out.stdout, `Prune job "job1" finished.`)
 	})
 
 	t.Run("terminal declines", func(t *testing.T) {
@@ -171,7 +171,7 @@ func TestPruneJobRun_Confirmation(t *testing.T) {
 		out := runPruneWithInput(t, pruneJobRunPath, "", false, append(append([]string{}, base...), "--yes")...)
 		require.NoError(t, out.err)
 		require.Equal(t, 1, out.calls)
-		require.Contains(t, out.stdout, `Prune job "job1" started.`)
+		require.Contains(t, out.stdout, `Prune job "job1" finished.`)
 	})
 }
 

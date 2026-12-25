@@ -337,7 +337,7 @@ func TestVerifyJobRun_RunsJob(t *testing.T) {
 
 	require.Equal(t, http.MethodPost, rec.method)
 	require.Equal(t, verifyAdminListPath+"/"+verifyJobID+"/run", rec.path)
-	require.Contains(t, buf.String(), "Verify job \"job1\" started.")
+	require.Contains(t, buf.String(), "Verify job \"job1\" finished.")
 }
 
 func TestVerifyJobRun_SurfacesAPIError(t *testing.T) {

@@ -826,7 +826,7 @@ func newPveNodeSdnVnetCmd() *cobra.Command {
 func newPveNodeSdnVnetMacVrfCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:     "mac-vrf <remote> <node> <vnet>",
-		Short:   "Show the MAC-VRF for an EVPN vnet",
+		Short:   "List the MAC-VRF entries for an EVPN vnet",
 		Long:    "Get the MAC-VRF (MAC address to next-hop mapping) for an EVPN vnet, for a node on a given remote.",
 		Example: "  pmx pdm pve node sdn vnet mac-vrf pve-main pve1 vnet1",
 		Args:    cobra.ExactArgs(3),
@@ -838,17 +838,17 @@ func newPveNodeSdnVnetMacVrfCmd() *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("get mac-vrf for vnet %q on node %q of PVE remote %q: %w", vnet, node, remote, err)
 			}
-			if resp == nil {
-				return fmt.Errorf("get mac-vrf for vnet %q on node %q of PVE remote %q: empty response from server",
-					vnet, node, remote)
+			items := decodeRawList(rawItemsOf(resp))
+
+			headers := []string{"IP", "MAC", "NEXTHOP"}
+			rows := make([][]string, 0, len(items))
+			for _, m := range items {
+				rows = append(rows, []string{
+					scalarString(m["ip"]), scalarString(m["mac"]), scalarString(m["nexthop"]),
+				})
 			}
 
-			fields, err := flattenToMap(resp)
-			if err != nil {
-				return fmt.Errorf("decode mac-vrf for vnet %q on node %q of PVE remote %q: %w", vnet, node, remote, err)
-			}
-
-			res := output.Result{Single: stringMap(fields), Raw: fields}
+			res := output.Result{Headers: headers, Rows: rows, Raw: items}
 			return deps.Out.Render(cmd.OutOrStdout(), res, deps.Format)
 		},
 	}
@@ -871,7 +871,7 @@ func newPveNodeSdnZoneCmd() *cobra.Command {
 func newPveNodeSdnZoneIPVrfCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:     "ip-vrf <remote> <node> <zone>",
-		Short:   "Show the IP-VRF for an EVPN zone",
+		Short:   "List the IP-VRF routes for an EVPN zone",
 		Long:    "Get the IP-VRF (route table) for an EVPN zone, for a node on a given remote.",
 		Example: "  pmx pdm pve node sdn zone ip-vrf pve-main pve1 zone1",
 		Args:    cobra.ExactArgs(3),
@@ -883,18 +883,34 @@ func newPveNodeSdnZoneIPVrfCmd() *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("get ip-vrf for zone %q on node %q of PVE remote %q: %w", zone, node, remote, err)
 			}
-			if resp == nil {
-				return fmt.Errorf("get ip-vrf for zone %q on node %q of PVE remote %q: empty response from server",
-					zone, node, remote)
+			items := decodeRawList(rawItemsOf(resp))
+
+			headers := []string{"IP", "METRIC", "NEXTHOPS", "PROTOCOL"}
+			rows := make([][]string, 0, len(items))
+			for _, m := range items {
+				rows = append(rows, []string{
+					scalarString(m["ip"]), scalarString(m["metric"]), joinList(m["nexthops"]), scalarString(m["protocol"]),
+				})
 			}
 
-			fields, err := flattenToMap(resp)
-			if err != nil {
-				return fmt.Errorf("decode ip-vrf for zone %q on node %q of PVE remote %q: %w", zone, node, remote, err)
-			}
-
-			res := output.Result{Single: stringMap(fields), Raw: fields}
+			res := output.Result{Headers: headers, Rows: rows, Raw: items}
 			return deps.Out.Render(cmd.OutOrStdout(), res, deps.Format)
 		},
 	}
+}
+
+// joinList renders a decoded JSON array as a comma-separated table cell, and
+// any other value as scalarString does.
+func joinList(v any) string {
+	list, ok := v.([]any)
+	if !ok {
+		return scalarString(v)
+	}
+
+	parts := make([]string, 0, len(list))
+	for _, item := range list {
+		parts = append(parts, scalarString(item))
+	}
+
+	return strings.Join(parts, ",")
 }

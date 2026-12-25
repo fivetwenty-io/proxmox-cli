@@ -345,33 +345,6 @@ def _node(ctx: Ctx) -> None:
             ctx.skip("node task status", "no task in history")
             ctx.skip("node task log", "no task in history")
 
-        # The node's EVPN views are proxied to a remote, so they need both a
-        # configured vnet/zone and the remote that owns it.
-        _node_sdn(ctx, node)
-
-
-def _node_sdn(ctx: Ctx, node: str) -> None:
-    """PDM node EVPN reads: `--remote` is required and names the owning remote."""
-    if ctx.env.context:  # opt-in gate (see module docstring)
-        vnets = _rows(ctx.run("pdm", "sdn", "vnet", "ls"))
-        zones = _rows(ctx.run("pdm", "sdn", "zone", "ls"))
-        vnet = _pick(vnets, "vnet", "name")
-        vnet_remote = _pick(vnets, "remote")
-        zone = _pick(zones, "zone", "name")
-        zone_remote = _pick(zones, "remote")
-        if vnet and vnet_remote:
-            ctx.check("node sdn vnet mac-vrf", "pdm", "node", "sdn", "vnet",
-                      "mac-vrf", node, vnet, "--remote", vnet_remote,
-                      skip_on={**TICKET_ONLY, **REMOTE_DOWN})
-        else:
-            ctx.skip("node sdn vnet mac-vrf", "no SDN vnet on any managed remote")
-        if zone and zone_remote:
-            ctx.check("node sdn zone ip-vrf", "pdm", "node", "sdn", "zone",
-                      "ip-vrf", node, zone, "--remote", zone_remote,
-                      skip_on={**TICKET_ONLY, **REMOTE_DOWN})
-        else:
-            ctx.skip("node sdn zone ip-vrf", "no SDN zone on any managed remote")
-
 
 # --------------------------------------------------------------------------- #
 # the managed-remote registry                                                 #

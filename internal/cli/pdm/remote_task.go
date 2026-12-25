@@ -335,7 +335,7 @@ func newRemoteUpdatesSummaryCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			deps := cli.GetDeps(cmd)
 
-			resp, err := deps.PDM.Remotes.ListUpdatesSummary(cmd.Context())
+			resp, err := deps.PDM.Remotes.ListUpdatesSummary(cmd.Context(), nil)
 			if err != nil {
 				return fmt.Errorf("get remote updates summary: %w", err)
 			}

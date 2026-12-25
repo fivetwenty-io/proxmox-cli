@@ -206,19 +206,15 @@ func newPveScanCmd() *cobra.Command {
 // newPveProbeTLSCmd builds `pmx pdm pve probe-tls` — probe a PVE host's TLS
 // certificate without logging in; if it is not trusted with the given
 // parameters, the server reports the certificate information (POST
-// /pve/probe-tls). Runs synchronously: CreateProbeTls carries no response
-// data of its own — its API schema declares a "null" return type
-// (pdm-apidoc.json, verified 2026-07-08) and the generated binding is
-// error-only (pve_gen.go:414-437, v3.6.0), the identical shape and rationale
-// as the PBS analog (pbs_proxy.go's `pbs probe-tls`).
+// /pve/probe-tls).
 func newPveProbeTLSCmd() *cobra.Command {
 	var hf pveHostFlags
 	cmd := &cobra.Command{
 		Use:   "probe-tls",
 		Short: "Probe a PVE host's TLS certificate",
-		Long: "Probe the given host's TLS certificate. If the certificate is not " +
-			"trusted with the given fingerprint, the server reports the certificate " +
-			"information (POST /pve/probe-tls).",
+		Long: "Probe the given host's TLS certificate and show whether it is trusted. If it is " +
+			"not trusted with the given fingerprint, also show the certificate details and " +
+			"fingerprint (POST /pve/probe-tls).",
 		Example: "  pmx pdm pve probe-tls --hostname pve1.example.com",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -229,12 +225,18 @@ func newPveProbeTLSCmd() *cobra.Command {
 				params.Fingerprint = &hf.fingerprint
 			}
 
-			err := deps.PDM.Pve.CreateProbeTls(cmd.Context(), params)
+			resp, err := deps.PDM.Pve.CreateProbeTls(cmd.Context(), params)
 			if err != nil {
 				return fmt.Errorf("probe TLS certificate of PVE host %q: %w", hf.hostname, err)
 			}
+			if resp == nil {
+				return fmt.Errorf("probe TLS certificate of PVE host %q: empty response from server", hf.hostname)
+			}
 
-			res := output.Result{Message: fmt.Sprintf("TLS certificate of PVE host %q probed.", hf.hostname)}
+			res, err := probeResult(*resp)
+			if err != nil {
+				return fmt.Errorf("probe TLS certificate of PVE host %q: %w", hf.hostname, err)
+			}
 			return deps.Out.Render(cmd.OutOrStdout(), res, deps.Format)
 		},
 	}

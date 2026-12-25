@@ -3,7 +3,6 @@ package pbs
 import (
 	"encoding/json"
 	"fmt"
-	"net/url"
 	"slices"
 	"sort"
 	"strconv"
@@ -418,7 +417,8 @@ func newDatastoreCreateCmd() *cobra.Command {
 		Short: "Create a datastore configuration",
 		Long: "Create a new Proxmox Backup Server datastore configuration. --path is required: " +
 			"either the absolute path to the datastore directory, or a relative on-device path " +
-			"for removable datastores.",
+			"for removable datastores. Runs as an asynchronous task; the command blocks until " +
+			"it finishes unless --async is set. " + cli.WaitBoundHelp,
 		Example: "  pmx pbs datastore create tank --path /mnt/datastore/tank",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -432,12 +432,12 @@ func newDatastoreCreateCmd() *cobra.Command {
 			params := &pbsconfig.CreateDatastoreParams{Name: name, Path: path}
 			df.applyCreate(cmd, params)
 
-			if err := deps.PBS.Config.CreateDatastore(cmd.Context(), params); err != nil {
+			resp, err := deps.PBS.Config.CreateDatastore(cmd.Context(), params)
+			if err != nil {
 				return datastorePruneErr(fmt.Sprintf("create datastore %q", name), err)
 			}
 
-			res := output.Result{Message: fmt.Sprintf("Datastore %q created.", name)}
-			return deps.Out.Render(cmd.OutOrStdout(), res, deps.Format)
+			return finishAsync(cmd, deps, *resp, fmt.Sprintf("Datastore %q created.", name))
 		},
 	}
 	cmd.Flags().StringVar(&path, "path", "", "datastore directory path (required)")
@@ -688,16 +688,6 @@ func newDatastoreUsageCmd() *cobra.Command {
 
 // newDatastoreRrdCmd builds `pmx pbs datastore rrd <name>` — read RRD usage
 // statistics for a datastore (GET /admin/datastore/{store}/rrd).
-//
-// The generated Admin.ListDatastoreRrd binding discards the response body:
-// the PBS API schema declares this endpoint's return type as untyped/dynamic
-// (it varies with the requested time frame), so the code generator that
-// produced pkg/pbs/admin could not model a response type and emits a method
-// that returns only error. To surface the actual statistics this command
-// bypasses that binding and issues the GET directly through the shared raw
-// client (deps.PBS.Raw), which every generated service method — including
-// ListDatastoreRrd — is itself built on top of, so the request shape (path,
-// query encoding, auth, error handling) is identical either way.
 func newDatastoreRrdCmd() *cobra.Command {
 	var (
 		timeframe string
@@ -724,10 +714,9 @@ func newDatastoreRrdCmd() *cobra.Command {
 					strings.Join(validRrdConsolidations, ", "), cf)
 			}
 
-			path := fmt.Sprintf("/admin/datastore/%s/rrd", url.PathEscape(name))
-			params := map[string]any{"cf": cf, "timeframe": timeframe}
+			params := &pbsadmin.ListDatastoreRrdParams{Cf: cf, Timeframe: timeframe}
 
-			resp, err := deps.PBS.Raw.GetRawCtx(cmd.Context(), path, params)
+			resp, err := deps.PBS.Admin.ListDatastoreRrd(cmd.Context(), name, params)
 			if err != nil {
 				return fmt.Errorf("get datastore rrd %q: %w", name, err)
 			}
@@ -737,7 +726,7 @@ func newDatastoreRrdCmd() *cobra.Command {
 
 			res := output.Result{
 				Message: fmt.Sprintf("RRD stats for datastore %q (timeframe=%s, cf=%s).", name, timeframe, cf),
-				Raw:     resp.Data,
+				Raw:     resp,
 			}
 			return deps.Out.Render(cmd.OutOrStdout(), res, deps.Format)
 		},

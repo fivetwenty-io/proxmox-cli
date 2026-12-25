@@ -202,9 +202,9 @@ func newPbsProbeTLSCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "probe-tls",
 		Short: "Probe a PBS host's TLS certificate",
-		Long: "Probe the given host's TLS certificate. If the certificate is not " +
-			"trusted with the given fingerprint, the server reports the certificate " +
-			"information (POST /pbs/probe-tls).",
+		Long: "Probe the given host's TLS certificate and show whether it is trusted. If it is " +
+			"not trusted with the given fingerprint, also show the certificate details and " +
+			"fingerprint (POST /pbs/probe-tls).",
 		Example: "  pmx pdm pbs probe-tls --hostname pbs-main.example.com",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -215,12 +215,18 @@ func newPbsProbeTLSCmd() *cobra.Command {
 				params.Fingerprint = &hf.fingerprint
 			}
 
-			err := deps.PDM.Pbs.CreateProbeTls(cmd.Context(), params)
+			resp, err := deps.PDM.Pbs.CreateProbeTls(cmd.Context(), params)
 			if err != nil {
 				return fmt.Errorf("probe TLS certificate of PBS host %q: %w", hf.hostname, err)
 			}
+			if resp == nil {
+				return fmt.Errorf("probe TLS certificate of PBS host %q: empty response from server", hf.hostname)
+			}
 
-			res := output.Result{Message: fmt.Sprintf("TLS certificate of PBS host %q probed.", hf.hostname)}
+			res, err := probeResult(*resp)
+			if err != nil {
+				return fmt.Errorf("probe TLS certificate of PBS host %q: %w", hf.hostname, err)
+			}
 			return deps.Out.Render(cmd.OutOrStdout(), res, deps.Format)
 		},
 	}

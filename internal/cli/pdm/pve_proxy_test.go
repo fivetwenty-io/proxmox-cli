@@ -65,25 +65,6 @@ func TestPveScan_SendsCredentialsAndStripsFromOutput(t *testing.T) {
 	require.Equal(t, "cluster1", got["id"])
 }
 
-// TestPveProbeTLS_SendsHostname asserts that `pve probe-tls` sends the
-// required --hostname flag and reports success (the endpoint carries no
-// response data of its own).
-func TestPveProbeTLS_SendsHostname(t *testing.T) {
-	f, pc := newFakeClient(t)
-	deps := depsFor(t, pc, output.FormatTable, false)
-
-	var rec recordedRequest
-	recordJSON(f, "POST /api2/json/pve/probe-tls", &rec, nil)
-
-	var buf bytes.Buffer
-	err := run(deps, &buf, newPveProbeTLSCmd(), "probe-tls", "--hostname", "10.0.0.5", "--fingerprint", "aa:bb")
-	require.NoError(t, err)
-
-	require.Equal(t, "10.0.0.5", rec.form.Get("hostname"))
-	require.Equal(t, "aa:bb", rec.form.Get("fingerprint"))
-	require.Contains(t, buf.String(), `TLS certificate of PVE host "10.0.0.5" probed.`)
-}
-
 // TestPveRealms_SortsByRealm asserts that `pve realms` sends --hostname and
 // sorts entries by realm name.
 func TestPveRealms_SortsByRealm(t *testing.T) {

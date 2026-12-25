@@ -194,11 +194,10 @@ func newResourceLsCmd() *cobra.Command {
 	return cmd
 }
 
-// newResourceLocationInfoCmd builds `pmx pdm resource location-info` —
-// refresh the location info cache of the selected view, or every remote
-// (GET /resources/location-info). The endpoint's API schema declares a
-// "null" return type; despite its description, the generated binding
-// carries no response data, so this command only reports success.
+// newResourceLocationInfoCmd builds `pmx pdm resource location-info` — show
+// the location info of the selected view, or of every remote
+// (GET /resources/location-info). The response is a map keyed by remote name,
+// so the table has one row per remote, sorted by name.
 func newResourceLocationInfoCmd() *cobra.Command {
 	var (
 		maxAge int64
@@ -206,13 +205,13 @@ func newResourceLocationInfoCmd() *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Use:   "location-info",
-		Short: "Refresh the location info cache for a view",
-		Long: "Refresh the cached location info of the selected view, or every remote when " +
-			"--view is omitted (GET /resources/location-info). The endpoint carries no response " +
-			"data of its own (its API schema declares a \"null\" return type); it only reports " +
-			"whether the request succeeded.",
-		Example: "  pmx pdm resource location-info",
-		Args:    cobra.NoArgs,
+		Short: "Show the location info of every remote or of a view",
+		Long: "Show the cached location info of each remote in the selected view, or of every " +
+			"remote when --view is omitted (GET /resources/location-info). The server refreshes " +
+			"entries older than --max-age.",
+		Example: `  pmx pdm resource location-info
+  pmx pdm resource location-info --view production --max-age 0`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			deps := cli.GetDeps(cmd)
 			fl := cmd.Flags()
@@ -225,17 +224,30 @@ func newResourceLocationInfoCmd() *cobra.Command {
 				params.View = new(view)
 			}
 
-			err := deps.PDM.Resources.ListLocationInfo(cmd.Context(), params)
+			resp, err := deps.PDM.Resources.ListLocationInfo(cmd.Context(), params)
 			if err != nil {
 				return fmt.Errorf("get resource location info: %w", err)
 			}
 
-			msg := "Location info retrieved for every remote."
-			if view != "" {
-				msg = fmt.Sprintf("Location info retrieved for view %q.", view)
+			byRemote := map[string]any{}
+			if resp != nil && len(*resp) > 0 {
+				if err := json.Unmarshal(*resp, &byRemote); err != nil {
+					return fmt.Errorf("decode resource location info: %w", err)
+				}
 			}
 
-			res := output.Result{Message: msg}
+			names := make([]string, 0, len(byRemote))
+			for name := range byRemote {
+				names = append(names, name)
+			}
+			sort.Strings(names)
+
+			rows := make([][]string, 0, len(names))
+			for _, name := range names {
+				rows = append(rows, []string{name, scalarString(byRemote[name])})
+			}
+
+			res := output.Result{Headers: []string{"REMOTE", "LOCATION"}, Rows: rows, Raw: byRemote}
 			return deps.Out.Render(cmd.OutOrStdout(), res, deps.Format)
 		},
 	}

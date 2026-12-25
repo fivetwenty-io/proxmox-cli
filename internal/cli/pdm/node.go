@@ -35,8 +35,7 @@ func newNodeCmd() *cobra.Command {
 			"  reboot, shutdown   power control\n" +
 			"  config, dns, time, network   host configuration\n" +
 			"  apt, certificate, subscription   packages, TLS, licensing\n" +
-			"  syslog, task       logs and background work\n" +
-			"  sdn                VRF lookups on this node\n\n" +
+			"  syslog, task       logs and background work\n\n" +
 			"The PVE and PBS command groups are the counterpart to this one: they proxy out " +
 			"to the remotes this instance manages.",
 	}
@@ -56,7 +55,6 @@ func newNodeCmd() *cobra.Command {
 		newNodeAptCmd(),
 		newNodeCertificateCmd(),
 		newNodeTaskCmd(),
-		newNodeSdnCmd(),
 		newNodeSubscriptionCmd(),
 	)
 	return cmd

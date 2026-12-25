@@ -62,7 +62,7 @@ func newCephLsCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			deps := cli.GetDeps(cmd)
 
-			resp, err := deps.PDM.Ceph.ListClusters(cmd.Context())
+			resp, err := deps.PDM.Ceph.ListClusters(cmd.Context(), nil)
 			if err != nil {
 				return fmt.Errorf("list ceph clusters: %w", err)
 			}

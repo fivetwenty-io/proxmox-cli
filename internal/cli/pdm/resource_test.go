@@ -133,39 +133,72 @@ func TestResourceLs_SendsFilterFlags(t *testing.T) {
 	require.Equal(t, "prod", rec.query.Get("view"))
 }
 
-// TestResourceLocationInfo_ReportsSuccess asserts that `resource
-// location-info` sends its filter flags and reports success, since the
-// endpoint's generated binding carries no response data.
-func TestResourceLocationInfo_ReportsSuccess(t *testing.T) {
+// TestResourceLocationInfo_RendersRemotes asserts that `resource
+// location-info` sends its filter flags and prints one row per remote, sorted
+// by name, with the location data the server returned.
+func TestResourceLocationInfo_RendersRemotes(t *testing.T) {
 	f, pc := newFakeClient(t)
 	deps := depsFor(t, pc, output.FormatTable, false)
 
 	var rec recordedRequest
-	recordJSON(f, "GET /api2/json/resources/location-info", &rec, nil)
+	recordJSON(f, "GET /api2/json/resources/location-info", &rec, map[string]any{
+		"zulu":  map[string]any{"pve9": map[string]any{"latitude": 48.2}},
+		"alpha": map[string]any{"pve1": map[string]any{"latitude": 52.5}},
+	})
 
 	var buf bytes.Buffer
-	err := run(deps, &buf, newResourceLocationInfoCmd(), "location-info", "--view", "prod")
+	err := run(deps, &buf, newResourceLocationInfoCmd(), "location-info", "--view", "prod", "--max-age", "0")
 	require.NoError(t, err)
 
 	require.Equal(t, "prod", rec.query.Get("view"))
-	require.Contains(t, buf.String(), `Location info retrieved for view "prod".`)
+	require.Equal(t, "0", rec.query.Get("max-age"))
+	out := buf.String()
+	require.Contains(t, out, "52.5")
+	require.Less(t, strings.Index(out, "alpha"), strings.Index(out, "zulu"))
 }
 
-// TestResourceStatus_RendersSingle asserts that `resource status` renders
-// the response fields as a Single result.
-func TestResourceStatus_RendersSingle(t *testing.T) {
+// TestResourceLocationInfo_UnsetFlagsSendNothing asserts that no query is
+// sent without flags and that structured output is the server's map.
+func TestResourceLocationInfo_UnsetFlagsSendNothing(t *testing.T) {
+	f, pc := newFakeClient(t)
+	deps := depsFor(t, pc, output.FormatJSON, false)
+
+	var rec recordedRequest
+	recordJSON(f, "GET /api2/json/resources/location-info", &rec, map[string]any{
+		"alpha": map[string]any{"city": "Vienna"},
+	})
+
+	var buf bytes.Buffer
+	require.NoError(t, run(deps, &buf, newResourceLocationInfoCmd(), "location-info"))
+	require.Empty(t, rec.query)
+	require.JSONEq(t, `{"alpha":{"city":"Vienna"}}`, buf.String())
+}
+
+// TestResourceStatus_RendersCounts asserts that `resource status` renders the
+// counts, usage statistics, and failed remotes the server sends.
+func TestResourceStatus_RendersCounts(t *testing.T) {
 	f, pc := newFakeClient(t)
 	deps := depsFor(t, pc, output.FormatJSON, false)
 
 	f.HandleJSON("GET /api2/json/resources/status", map[string]any{
-		"remote":    "alpha",
-		"resources": []map[string]any{{"type": "qemu", "count": 3}},
+		"remotes":             2,
+		"failed_remotes":      1,
+		"failed_remotes_list": []map[string]any{{"name": "beta", "error": "timeout", "remote_type": "pbs"}},
+		"qemu":                map[string]any{"running": 3, "stopped": 1, "template": 0, "unknown": 0},
+		"pve_cpu_stats":       map[string]any{"used": 1.5, "max": 16, "allocated": 8},
+		"sdn_zones":           map[string]any{"available": 1, "error": 0, "pending": 0, "unknown": 0},
 	})
 
 	var buf bytes.Buffer
-	err := run(deps, &buf, newResourceStatusCmd(), "status")
-	require.NoError(t, err)
-	require.Contains(t, buf.String(), "alpha")
+	require.NoError(t, run(deps, &buf, newResourceStatusCmd(), "status"))
+
+	var got map[string]any
+	require.NoError(t, json.Unmarshal(buf.Bytes(), &got))
+	require.InDelta(t, 2, got["remotes"], 0)
+	require.InDelta(t, 1, got["failed_remotes"], 0)
+	require.Equal(t, "timeout", got["failed_remotes_list"].([]any)[0].(map[string]any)["error"])
+	require.InDelta(t, 3, got["qemu"].(map[string]any)["running"], 0)
+	require.InDelta(t, 8, got["pve_cpu_stats"].(map[string]any)["allocated"], 0)
 }
 
 // TestResourceSubscription_SortsByRemote asserts that `resource

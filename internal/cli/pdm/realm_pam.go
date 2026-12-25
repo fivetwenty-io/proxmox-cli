@@ -107,10 +107,8 @@ func newRealmPamUpdateCmd() *cobra.Command {
 				params.Digest = new(digest)
 			}
 
-			// A successful realm update answers `{"data": null}`, which the
-			// generated binding reports as an error; the write did happen.
-			_, err := deps.PDM.Config.UpdateAccessPam(cmd.Context(), params)
-			if err != nil && !cli.IsEmptyDataResponse(err) {
+			err := deps.PDM.Config.UpdateAccessPam(cmd.Context(), params)
+			if err != nil {
 				return fmt.Errorf("update PAM realm: %w", err)
 			}
 

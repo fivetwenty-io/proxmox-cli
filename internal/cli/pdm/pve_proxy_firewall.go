@@ -42,7 +42,7 @@ func newPveFirewallStatusCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			deps := cli.GetDeps(cmd)
 
-			resp, err := deps.PDM.Pve.ListFirewallStatus(cmd.Context())
+			resp, err := deps.PDM.Pve.ListFirewallStatus(cmd.Context(), nil)
 			if err != nil {
 				return fmt.Errorf("list firewall status of every PVE remote: %w", err)
 			}

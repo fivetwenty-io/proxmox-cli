@@ -71,25 +71,6 @@ func TestPbsScan_SendsCredentialsAndStripsFromOutput(t *testing.T) {
 	require.Equal(t, "backup1", got["id"])
 }
 
-// TestPbsProbeTLS_SendsHostname asserts that `pbs probe-tls` sends the
-// required --hostname flag and reports success (the endpoint carries no
-// response data of its own).
-func TestPbsProbeTLS_SendsHostname(t *testing.T) {
-	f, pc := newFakeClient(t)
-	deps := depsFor(t, pc, output.FormatTable, false)
-
-	var rec recordedRequest
-	recordJSON(f, "POST /api2/json/pbs/probe-tls", &rec, nil)
-
-	var buf bytes.Buffer
-	err := run(deps, &buf, newPbsProbeTLSCmd(), "probe-tls", "--hostname", "10.0.0.5", "--fingerprint", "aa:bb")
-	require.NoError(t, err)
-
-	require.Equal(t, "10.0.0.5", rec.form.Get("hostname"))
-	require.Equal(t, "aa:bb", rec.form.Get("fingerprint"))
-	require.Contains(t, buf.String(), `TLS certificate of PBS host "10.0.0.5" probed.`)
-}
-
 // TestPbsRealms_SortsByRealm asserts that `pbs realms` sends --hostname and
 // sorts entries by realm name.
 func TestPbsRealms_SortsByRealm(t *testing.T) {

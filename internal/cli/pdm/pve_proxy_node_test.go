@@ -56,13 +56,21 @@ func TestPveNodeConfig_RendersFields(t *testing.T) {
 	deps := depsFor(t, pc, output.FormatJSON, false)
 
 	f.HandleJSON("GET /api2/json/pve/remotes/cluster1/nodes/pve1/config", map[string]any{
-		"description": "primary node",
+		"description":           "primary node",
+		"startall-onboot-delay": 30,
+		"ballooning-target":     80,
+		"acmedomain0":           "pve1.example.com,plugin=cf",
+		"wakeonlan":             "aa:bb:cc:dd:ee:ff",
 	})
 
 	var buf bytes.Buffer
 	err := run(deps, &buf, newPveNodeConfigCmd(), "config", "cluster1", "pve1")
 	require.NoError(t, err)
 	require.Contains(t, buf.String(), "primary node")
+	require.Contains(t, buf.String(), `"startall-onboot-delay": 30`)
+	require.Contains(t, buf.String(), `"ballooning-target": 80`)
+	require.Contains(t, buf.String(), "plugin=cf")
+	require.NotContains(t, buf.String(), "acmedomain1")
 }
 
 // TestPveNodeNetwork_ListsInterfaces asserts that `pve node network` sends
@@ -311,34 +319,40 @@ func TestPveNodeFirewallStatus_RendersSingle(t *testing.T) {
 	require.Contains(t, buf.String(), "pve1")
 }
 
-// TestPveNodeSdnVnetMacVrf_RendersSingle asserts that `pve node sdn vnet
-// mac-vrf` decodes the MAC-VRF entry fields.
-func TestPveNodeSdnVnetMacVrf_RendersSingle(t *testing.T) {
+// TestPveNodeSdnVnetMacVrf_RendersEntries asserts that `pve node sdn vnet
+// mac-vrf` prints one row per MAC-VRF entry.
+func TestPveNodeSdnVnetMacVrf_RendersEntries(t *testing.T) {
 	f, pc := newFakeClient(t)
-	deps := depsFor(t, pc, output.FormatJSON, false)
+	deps := depsFor(t, pc, output.FormatTable, false)
 
-	f.HandleJSON("GET /api2/json/pve/remotes/cluster1/nodes/pve1/sdn/vnets/vnet1/mac-vrf", map[string]any{
-		"ip": "10.0.0.5", "mac": "aa:bb:cc:dd:ee:ff", "nexthop": "10.0.0.1",
+	f.HandleJSON("GET /api2/json/pve/remotes/cluster1/nodes/pve1/sdn/vnets/vnet1/mac-vrf", []map[string]any{
+		{"ip": "10.0.0.5", "mac": "aa:bb:cc:dd:ee:ff", "nexthop": "10.0.0.1"},
+		{"ip": "10.0.0.6", "mac": "aa:bb:cc:dd:ee:00", "nexthop": "10.0.0.2"},
 	})
 
 	var buf bytes.Buffer
 	err := run(deps, &buf, newPveNodeSdnVnetMacVrfCmd(), "mac-vrf", "cluster1", "pve1", "vnet1")
 	require.NoError(t, err)
+	require.Contains(t, buf.String(), "NEXTHOP")
 	require.Contains(t, buf.String(), "aa:bb:cc:dd:ee:ff")
+	require.Contains(t, buf.String(), "aa:bb:cc:dd:ee:00")
 }
 
-// TestPveNodeSdnZoneIPVrf_RendersSingle asserts that `pve node sdn zone
-// ip-vrf` decodes the IP-VRF entry fields.
-func TestPveNodeSdnZoneIPVrf_RendersSingle(t *testing.T) {
+// TestPveNodeSdnZoneIPVrf_RendersEntries asserts that `pve node sdn zone
+// ip-vrf` prints one row per route and joins its next hops.
+func TestPveNodeSdnZoneIPVrf_RendersEntries(t *testing.T) {
 	f, pc := newFakeClient(t)
-	deps := depsFor(t, pc, output.FormatJSON, false)
+	deps := depsFor(t, pc, output.FormatTable, false)
 
-	f.HandleJSON("GET /api2/json/pve/remotes/cluster1/nodes/pve1/sdn/zones/zone1/ip-vrf", map[string]any{
-		"ip": "10.0.0.0/24", "metric": 100, "nexthops": []string{"10.0.0.1"}, "protocol": "bgp",
+	f.HandleJSON("GET /api2/json/pve/remotes/cluster1/nodes/pve1/sdn/zones/zone1/ip-vrf", []map[string]any{
+		{"ip": "10.0.0.0/24", "metric": 100, "nexthops": []string{"10.0.0.1", "eth0"}, "protocol": "bgp"},
+		{"ip": "10.0.1.0/24", "metric": 20, "nexthops": []string{"10.0.0.2"}, "protocol": "kernel"},
 	})
 
 	var buf bytes.Buffer
 	err := run(deps, &buf, newPveNodeSdnZoneIPVrfCmd(), "ip-vrf", "cluster1", "pve1", "zone1")
 	require.NoError(t, err)
-	require.Contains(t, buf.String(), "bgp")
+	require.Contains(t, buf.String(), "10.0.0.1,eth0")
+	require.Contains(t, buf.String(), "10.0.1.0/24")
+	require.Contains(t, buf.String(), "kernel")
 }
