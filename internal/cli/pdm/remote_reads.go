@@ -36,8 +36,10 @@ func newPbsResourcesCmd() *cobra.Command {
 			}
 
 			entries := decodeRawList(rawItemsOf(resp))
-			headers := []string{"TYPE", "ID", "NAME", "CPU", "MEM", "MAXMEM", "DISK", "MAXDISK", "UPTIME"}
-			keys := []string{"type", "id", "name", "cpu", "mem", "maxmem", "disk", "maxdisk", "uptime"}
+			headers := []string{"TYPE", "ID", "NAME", "CPU", "MEM", "MAXMEM", "DISK", "MAXDISK", "UPTIME",
+				"MAINTENANCE", "ERROR"}
+			keys := []string{"type", "id", "name", "cpu", "mem", "maxmem", "disk", "maxdisk", "uptime",
+				"maintenance", "error"}
 			rows := make([][]string, 0, len(entries))
 			for _, e := range entries {
 				row := make([]string, len(keys))

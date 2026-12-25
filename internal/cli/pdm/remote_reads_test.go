@@ -16,7 +16,8 @@ func TestRemotePbsResources(t *testing.T) {
 	var rec recordedRequest
 	recordJSON(f, "GET /api2/json/pbs/remotes/r1/resources", &rec, []map[string]any{
 		{"type": "pbs-node", "id": "remote/r1/node", "cpu": 0.5, "maxcpu": 8, "mem": 1, "maxmem": 2},
-		{"type": "pbs-datastore", "id": "remote/r1/datastore/tank", "name": "tank", "disk": 10, "maxdisk": 100},
+		{"type": "pbs-datastore", "id": "remote/r1/datastore/tank", "name": "tank", "disk": 10, "maxdisk": 100,
+			"maintenance": "offline", "error": "cannot open datastore"},
 	})
 
 	var buf bytes.Buffer
@@ -25,6 +26,8 @@ func TestRemotePbsResources(t *testing.T) {
 	require.Empty(t, rec.query)
 	require.Contains(t, buf.String(), "tank")
 	require.Contains(t, buf.String(), "pbs-node")
+	require.Contains(t, buf.String(), "offline")
+	require.Contains(t, buf.String(), "cannot open datastore")
 
 	require.NoError(t, run(deps, &buf, newPbsCmd(), "pbs", "resources", "r1", "--max-age", "0"))
 	require.Equal(t, "0", rec.query.Get("max-age"))
