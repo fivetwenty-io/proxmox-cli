@@ -25,6 +25,7 @@ func newConfigCmd() *cobra.Command {
 			"configuration.\n\n" +
 			"  acme          accounts and challenge plugins\n" +
 			"  certificate   the certificate and its ACME-domain binding\n" +
+			"  folder        the folders that remotes are organized in, with their notes\n" +
 			"  notes         the dashboard welcome notes\n" +
 			"  view          saved resource views\n" +
 			"  webauthn      the WebAuthn (TFA) relying-party settings\n\n" +
@@ -34,6 +35,7 @@ func newConfigCmd() *cobra.Command {
 	cmd.AddCommand(
 		newConfigAcmeCmd(),
 		newConfigCertificateCmd(),
+		newConfigFolderCmd(),
 		newConfigNotesCmd(),
 		newConfigViewCmd(),
 		newConfigWebauthnCmd(),
