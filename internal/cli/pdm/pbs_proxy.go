@@ -547,7 +547,10 @@ func waitRemoteTask(ctx context.Context, product, remote, upid string, poll remo
 			if status.Exitstatus != nil {
 				exit = *status.Exitstatus
 			}
-			if exit != "" && exit != "OK" && exit != "ok" && !strings.HasPrefix(exit, "WARNINGS: ") {
+			if strings.HasPrefix(exit, "WARNINGS: ") {
+				return apiclient.WarnTask(upid, exit)
+			}
+			if exit != "" && exit != "OK" && exit != "ok" {
 				return fmt.Errorf("task %s on %s remote %q failed: %s", upid, product, remote, exit)
 			}
 			return nil

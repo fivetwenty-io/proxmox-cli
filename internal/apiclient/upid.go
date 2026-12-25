@@ -163,6 +163,13 @@ func (e *TaskWarnedError) Error() string {
 	return fmt.Sprintf("task %s finished with %q", e.UPID, e.ExitStatus)
 }
 
+// WarnTask reports a finished task that ended with warnings, in the same way as
+// the waits in this package. It is for callers that poll a task themselves,
+// such as one that runs on a remote of a Datacenter Manager.
+func WarnTask(upid, exitStatus string) error {
+	return taskWarned(&tasks.Status{UpID: upid, ExitStatus: exitStatus, Warned: true})
+}
+
 // taskWarned reports a task that reached a terminal state with a
 // "WARNINGS: N" exit status.
 //

@@ -279,3 +279,17 @@ func TestWaitRemoteTask_ExpiredBoundNamesTheRemote(t *testing.T) {
 	require.ErrorContains(t, err, "backup1")
 	require.ErrorContains(t, err, validUPID)
 }
+
+func TestWaitRemoteTask_ReportsWarnings(t *testing.T) {
+	t.Cleanup(func() { apiclient.SetWarningsAsErrors(false) })
+	exit := "WARNINGS: 2"
+	poll := func(context.Context, string, string) (*remoteTaskStatus, error) {
+		return &remoteTaskStatus{Status: "stopped", Exitstatus: &exit}, nil
+	}
+	require.NoError(t, waitRemoteTask(context.Background(), "PVE", "r1", validUPID, poll))
+
+	apiclient.SetWarningsAsErrors(true)
+	var warned *apiclient.TaskWarnedError
+	require.ErrorAs(t, waitRemoteTask(context.Background(), "PVE", "r1", validUPID, poll), &warned)
+	require.Equal(t, exit, warned.ExitStatus)
+}
