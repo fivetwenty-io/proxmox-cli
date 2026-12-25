@@ -1,13 +1,18 @@
 package pbs
 
 import (
+	"errors"
 	"fmt"
+	"io"
+	"net"
 
 	"github.com/spf13/cobra"
 
 	pve "github.com/fivetwenty-io/proxmox-apiclient-go/v3/pkg/client"
+	pveerrors "github.com/fivetwenty-io/proxmox-apiclient-go/v3/pkg/errors"
 	pbsnodes "github.com/fivetwenty-io/proxmox-apiclient-go/v3/pkg/pbs/nodes"
 
+	"github.com/fivetwenty-io/proxmox-cli/internal/apiclient"
 	"github.com/fivetwenty-io/proxmox-cli/internal/cli"
 	"github.com/fivetwenty-io/proxmox-cli/internal/output"
 )
@@ -471,7 +476,9 @@ func newNodeNetworkApplyCmd(nf *nodeFlags) *cobra.Command {
 		Short: "Reload the network configuration, activating staged changes",
 		Long: "Reload the network configuration (requires ifupdown2), activating every staged change. " +
 			"Runs as an asynchronous task; the command blocks until it finishes unless --async is " +
-			"set. " + cli.WaitBoundHelp,
+			"set. The reload can interrupt the connection to the server. If waiting fails for that reason, " +
+			"the server has still accepted the reload, and the error gives the task's UPID to check with " +
+			"'pmx pbs node tasks show'. --async prints the UPID without waiting. " + cli.WaitBoundHelp,
 		Example: "  pmx pbs node network apply",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -482,8 +489,31 @@ func newNodeNetworkApplyCmd(nf *nodeFlags) *cobra.Command {
 				return fmt.Errorf("reload network configuration on node %q: %w", nf.node, err)
 			}
 
-			return finishAsync(cmd, deps, *resp,
+			err = finishAsync(cmd, deps, *resp,
 				fmt.Sprintf("Network configuration on node %q reloaded.", nf.node))
+			if !isConnectionError(err) {
+				return err
+			}
+			upid, upidErr := apiclient.UPIDFromRaw(*resp)
+			if upidErr != nil {
+				return err
+			}
+			return fmt.Errorf("the server accepted the reload of the network configuration on node %q, "+
+				"but waiting for task %s failed; check on it with "+
+				"\"pmx pbs node tasks show '%s' --node %s\": %w", nf.node, upid, upid, nf.node, err)
 		},
 	}
+}
+
+// isConnectionError reports whether err comes from failing to reach the server,
+// which includes running out of time while doing so. A task that the server
+// reports as failed is not one.
+func isConnectionError(err error) bool {
+	var (
+		netErr     net.Error
+		connErr    *pveerrors.ConnectionError
+		timeoutErr *pveerrors.TimeoutError
+	)
+	return errors.As(err, &netErr) || errors.As(err, &connErr) || errors.As(err, &timeoutErr) ||
+		errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
 }
