@@ -23,7 +23,7 @@ func newPermissionCmd() *cobra.Command {
 			"map of access control path to the privileges (and their propagate bit) " +
 			"granted there.",
 	}
-	cmd.AddCommand(newPermissionLsCmd())
+	cmd.AddCommand(newPermissionLsCmd(), newPermissionProjectionCmd())
 	return cmd
 }
 

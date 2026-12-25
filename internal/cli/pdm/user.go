@@ -20,10 +20,11 @@ func newUserCmd() *cobra.Command {
 		Use:   "user",
 		Short: "Manage Proxmox Datacenter Manager users",
 		Long: "List, inspect, create, update, and delete the users configured on this " +
-			"Proxmox Datacenter Manager instance. API tokens belonging to a user are " +
+			"Proxmox Datacenter Manager instance, and change their passwords. API tokens belonging to a user are " +
 			"managed separately via 'pmx pdm token'.",
 	}
 	cmd.AddCommand(
+		newUserPasswdCmd(),
 		newUserLsCmd(),
 		newUserShowCmd(),
 		newUserAddCmd(),
