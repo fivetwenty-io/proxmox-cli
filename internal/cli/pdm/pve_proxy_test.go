@@ -365,3 +365,27 @@ func TestFinishPveRemoteAsync_RejectsNonUPIDResponse(t *testing.T) {
 	err := finishPveRemoteAsync(cmd, deps, "cluster1", invalidMsg, "Test message")
 	require.Error(t, err)
 }
+
+// TestPveClusterStatusAndResources_ShowNewColumns asserts that the cluster ID
+// and a guest's config lock appear in their tables.
+func TestPveClusterStatusAndResources_ShowNewColumns(t *testing.T) {
+	f, pc := newFakeClient(t)
+	deps := depsFor(t, pc, output.FormatTable, false)
+
+	f.HandleJSON("GET /api2/json/pve/remotes/cluster1/cluster-status", []map[string]any{
+		{"id": "cluster", "name": "c1", "type": "cluster", "cluster-id": "abc123"},
+	})
+	f.HandleJSON("GET /api2/json/pve/remotes/cluster1/resources", []map[string]any{
+		{"id": "qemu/100", "type": "qemu", "lock": "migrate"},
+	})
+
+	var buf bytes.Buffer
+	require.NoError(t, run(deps, &buf, newPveClusterStatusCmd(), "status", "cluster1"))
+	require.Contains(t, buf.String(), "CLUSTER-ID")
+	require.Contains(t, buf.String(), "abc123")
+
+	buf.Reset()
+	require.NoError(t, run(deps, &buf, newPveClusterResourcesCmd(), "resources", "cluster1"))
+	require.Contains(t, buf.String(), "LOCK")
+	require.Contains(t, buf.String(), "migrate")
+}

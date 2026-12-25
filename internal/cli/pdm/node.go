@@ -300,6 +300,9 @@ type nodeConfigFlags struct {
 	defaultLang                string
 	emailFrom                  string
 	httpProxy                  string
+	metricInterval             int64
+	remoteTaskDays             int64
+	taskLogDays                int64
 	del                        []string
 	digest                     string
 }
@@ -342,6 +345,15 @@ func newNodeConfigUpdateCmd() *cobra.Command {
 			if fl.Changed("http-proxy") {
 				params.HttpProxy = &cf.httpProxy
 			}
+			if fl.Changed("metric-collection-interval") {
+				params.MetricCollectionInterval = &cf.metricInterval
+			}
+			if fl.Changed("remote-task-max-days") {
+				params.RemoteTaskMaxDays = &cf.remoteTaskDays
+			}
+			if fl.Changed("task-log-max-days") {
+				params.TaskLogMaxDays = &cf.taskLogDays
+			}
 			if fl.Changed("delete") {
 				params.Delete = cf.del
 			}
@@ -364,6 +376,11 @@ func newNodeConfigUpdateCmd() *cobra.Command {
 	f.StringVar(&cf.defaultLang, "default-lang", "", "default UI language")
 	f.StringVar(&cf.emailFrom, "email-from", "", "e-mail address notifications are sent from")
 	f.StringVar(&cf.httpProxy, "http-proxy", "", "HTTP proxy configuration [http://]<host>[:port]")
+	f.Int64Var(&cf.metricInterval, "metric-collection-interval", 0,
+		"interval in seconds at which metrics are collected from the remotes (60-900)")
+	f.Int64Var(&cf.remoteTaskDays, "remote-task-max-days", 0,
+		"number of days the history of remote tasks is kept (2-365)")
+	f.Int64Var(&cf.taskLogDays, "task-log-max-days", 0, "retention in days of this host's task archive")
 	f.StringArrayVar(&cf.del, "delete", nil, "config key to reset to its default (repeatable)")
 	f.StringVar(&cf.digest, "digest", "", "prevent changes if the config digest differs")
 

@@ -51,6 +51,7 @@ type remoteTaskEntry struct {
 // ListTasksStatisticsParams field of the same name.
 type remoteTaskListFlags struct {
 	errorsOnly   bool
+	folder       string
 	limit        int64
 	remote       string
 	running      bool
@@ -77,6 +78,9 @@ func (tf *remoteTaskListFlags) register(cmd *cobra.Command) {
 	f.Int64Var(&tf.until, "until", 0, "only list tasks until this Unix epoch")
 	f.StringVar(&tf.userfilter, "user", "", "only list tasks started by this user")
 	f.StringVar(&tf.view, "view", "", "view name")
+	f.StringVar(&tf.folder, "folder", "", 
+		"only include tasks of remotes "+
+			"in this remote folder (parent and folder names joined by '/')")
 }
 
 // validate reports an error naming cmd if any --status value is not one of
@@ -128,6 +132,9 @@ func (tf *remoteTaskListFlags) applyList(cmd *cobra.Command, p *pdmremotes.ListT
 	if fl.Changed("view") {
 		p.View = new(tf.view)
 	}
+	if fl.Changed("folder") {
+		p.Folder = new(tf.folder)
+	}
 }
 
 // applyStatistics builds the ListTasksStatisticsParams payload, forwarding
@@ -167,18 +174,26 @@ func (tf *remoteTaskListFlags) applyStatistics(cmd *cobra.Command, p *pdmremotes
 	if fl.Changed("view") {
 		p.View = new(tf.view)
 	}
+	if fl.Changed("folder") {
+		p.Folder = new(tf.folder)
+	}
 }
 
 // newRemoteTaskLsCmd builds `pmx pdm remote task ls` — list cached tasks
 // for all managed remotes (GET /remotes/tasks/list).
 func newRemoteTaskLsCmd() *cobra.Command {
-	var tf remoteTaskListFlags
+	var (
+		tf   remoteTaskListFlags
+		node string
+		vmid int64
+	)
 	cmd := &cobra.Command{
 		Use:   "ls",
 		Short: "List cached remote tasks",
 		Long:  "List background tasks collected from every managed remote (GET /remotes/tasks/list).",
 		Example: `  pmx pdm remote task ls
-  pmx pdm remote task ls --remote pve-main --running`,
+  pmx pdm remote task ls --remote pve-main --running
+  pmx pdm remote task ls --remote pve-main --vmid 100`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			deps := cli.GetDeps(cmd)
@@ -189,6 +204,12 @@ func newRemoteTaskLsCmd() *cobra.Command {
 
 			params := &pdmremotes.ListTasksListParams{}
 			tf.applyList(cmd, params)
+			if cmd.Flags().Changed("node") {
+				params.Node = &node
+			}
+			if cmd.Flags().Changed("vmid") {
+				params.Vmid = &vmid
+			}
 
 			resp, err := deps.PDM.Remotes.ListTasksList(cmd.Context(), params)
 			if err != nil {
@@ -224,6 +245,8 @@ func newRemoteTaskLsCmd() *cobra.Command {
 		},
 	}
 	tf.register(cmd)
+	cmd.Flags().StringVar(&node, "node", "", "only list tasks that ran on a node with this name")
+	cmd.Flags().Int64Var(&vmid, "vmid", 0, "only list the tasks of the guest with this ID (requires --remote)")
 	return cmd
 }
 
@@ -231,7 +254,10 @@ func newRemoteTaskLsCmd() *cobra.Command {
 // the task cache PDM keeps for its managed remotes (POST
 // /remotes/tasks/refresh).
 func newRemoteTaskRefreshCmd() *cobra.Command {
-	var remotes []string
+	var (
+		remotes []string
+		folder  string
+	)
 	cmd := &cobra.Command{
 		Use:   "refresh",
 		Short: "Refresh the cached remote task list",
@@ -250,6 +276,9 @@ func newRemoteTaskRefreshCmd() *cobra.Command {
 			if cmd.Flags().Changed("remote") {
 				params.Remotes = remotes
 			}
+			if cmd.Flags().Changed("folder") {
+				params.Folder = &folder
+			}
 
 			resp, err := deps.PDM.Remotes.CreateTasksRefresh(cmd.Context(), params)
 			if err != nil {
@@ -263,6 +292,9 @@ func newRemoteTaskRefreshCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringArrayVar(&remotes, "remote", nil, "only refresh this remote's tasks (repeatable)")
+	cmd.Flags().StringVar(&folder, "folder", "", 
+		"only refresh tasks of remotes "+
+			"in this remote folder (parent and folder names joined by '/')")
 	return cmd
 }
 
@@ -325,6 +357,7 @@ func newRemoteUpdatesCmd() *cobra.Command {
 // count and an update total per remote; the full per-node detail remains
 // available via --format json/yaml through Raw.
 func newRemoteUpdatesSummaryCmd() *cobra.Command {
+	var folder, view string
 	cmd := &cobra.Command{
 		Use:   "summary",
 		Short: "Show the cached update summary for every managed remote",
@@ -335,7 +368,15 @@ func newRemoteUpdatesSummaryCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			deps := cli.GetDeps(cmd)
 
-			resp, err := deps.PDM.Remotes.ListUpdatesSummary(cmd.Context(), nil)
+			params := &pdmremotes.ListUpdatesSummaryParams{}
+			if cmd.Flags().Changed("folder") {
+				params.Folder = &folder
+			}
+			if cmd.Flags().Changed("view") {
+				params.View = &view
+			}
+
+			resp, err := deps.PDM.Remotes.ListUpdatesSummary(cmd.Context(), params)
 			if err != nil {
 				return fmt.Errorf("get remote updates summary: %w", err)
 			}
@@ -395,6 +436,10 @@ func newRemoteUpdatesSummaryCmd() *cobra.Command {
 			return deps.Out.Render(cmd.OutOrStdout(), res, deps.Format)
 		},
 	}
+	cmd.Flags().StringVar(&folder, "folder", "", 
+		"only summarize remotes "+
+			"in this remote folder (parent and folder names joined by '/')")
+	cmd.Flags().StringVar(&view, "view", "", "view name")
 	return cmd
 }
 

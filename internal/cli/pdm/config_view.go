@@ -46,6 +46,9 @@ type viewEntry struct {
 	Include    []string           `json:"include,omitempty"`
 	IncludeAll *pveclient.PVEBool `json:"include-all,omitempty"`
 	Layout     *string            `json:"layout,omitempty"`
+
+	Comment      *string `json:"comment,omitempty"`
+	SourceFolder *string `json:"source-folder,omitempty"`
 }
 
 // newConfigViewLsCmd builds `pmx pdm config view ls` — list every saved
@@ -72,7 +75,7 @@ func newConfigViewLsCmd() *cobra.Command {
 			}
 			sort.Slice(table, func(i, j int) bool { return table[i].Entry.Id < table[j].Entry.Id })
 
-			headers := []string{"ID", "INCLUDE-ALL", "INCLUDE", "EXCLUDE", "LAYOUT"}
+			headers := []string{"ID", "INCLUDE-ALL", "INCLUDE", "EXCLUDE", "LAYOUT", "COMMENT", "SOURCE-FOLDER"}
 			rows := make([][]string, 0, len(table))
 			raws := make([]map[string]any, 0, len(table))
 
@@ -80,6 +83,7 @@ func newConfigViewLsCmd() *cobra.Command {
 				e := t.Entry
 				rows = append(rows, []string{
 					e.Id, pveBoolPtrString(e.IncludeAll), strings.Join(e.Include, ","), strings.Join(e.Exclude, ","), strPtrString(e.Layout),
+					strPtrString(e.Comment), strPtrString(e.SourceFolder),
 				})
 				raws = append(raws, t.Raw)
 			}
@@ -129,6 +133,8 @@ func newConfigViewAddCmd() *cobra.Command {
 		exclude    []string
 		includeAll bool
 		layout     string
+		comment    string
+		source     string
 	)
 	cmd := &cobra.Command{
 		Use:   "add <id>",
@@ -157,6 +163,12 @@ func newConfigViewAddCmd() *cobra.Command {
 			if fl.Changed("layout") {
 				params.Layout = new(layout)
 			}
+			if fl.Changed("comment") {
+				params.Comment = new(comment)
+			}
+			if fl.Changed("source-folder") {
+				params.SourceFolder = new(source)
+			}
 
 			err := deps.PDM.Config.CreateViews(cmd.Context(), params)
 			if err != nil {
@@ -172,6 +184,9 @@ func newConfigViewAddCmd() *cobra.Command {
 	f.StringArrayVar(&exclude, "exclude", nil, "filter rule to exclude (repeatable)")
 	f.BoolVar(&includeAll, "include-all", false, "include all resources by default")
 	f.StringVar(&layout, "layout", "", "dashboard layout, encoded as JSON")
+	f.StringVar(&comment, "comment", "", "comment")
+	f.StringVar(&source, "source-folder", "",
+		"remote folder whose resources the view draws from (parent and folder names joined by '/')")
 	return cmd
 }
 
@@ -186,6 +201,8 @@ func newConfigViewUpdateCmd() *cobra.Command {
 		layout     string
 		del        []string
 		digest     string
+		comment    string
+		source     string
 	)
 	cmd := &cobra.Command{
 		Use:   "update <id>",
@@ -223,6 +240,12 @@ func newConfigViewUpdateCmd() *cobra.Command {
 			if fl.Changed("layout") {
 				params.Layout = new(layout)
 			}
+			if fl.Changed("comment") {
+				params.Comment = new(comment)
+			}
+			if fl.Changed("source-folder") {
+				params.SourceFolder = new(source)
+			}
 			if fl.Changed("delete") {
 				params.Delete = del
 			}
@@ -244,6 +267,9 @@ func newConfigViewUpdateCmd() *cobra.Command {
 	f.StringArrayVar(&exclude, "exclude", nil, "filter rule to exclude (repeatable)")
 	f.BoolVar(&includeAll, "include-all", false, "include all resources by default")
 	f.StringVar(&layout, "layout", "", "dashboard layout, encoded as JSON")
+	f.StringVar(&comment, "comment", "", "comment")
+	f.StringVar(&source, "source-folder", "",
+		"remote folder whose resources the view draws from (parent and folder names joined by '/')")
 	f.StringArrayVar(&del, "delete", nil, "property name to reset to its default (repeatable)")
 	f.StringVar(&digest, "digest", "", "only update if the current config digest matches")
 	return cmd

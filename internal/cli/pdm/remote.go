@@ -9,6 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	pveclient "github.com/fivetwenty-io/proxmox-apiclient-go/v3/pkg/client"
 	pdmremotes "github.com/fivetwenty-io/proxmox-apiclient-go/v3/pkg/pdm/remotes"
 
 	"github.com/fivetwenty-io/proxmox-cli/internal/cli"
@@ -118,6 +119,10 @@ type remoteListEntry struct {
 	Authid string   `json:"authid"`
 	Nodes  []string `json:"nodes"`
 	WebUrl *string  `json:"web-url,omitempty"`
+
+	Folder  *string            `json:"folder,omitempty"`
+	Disable *pveclient.PVEBool `json:"disable,omitempty"`
+	Cluster *pveclient.PVEBool `json:"cluster,omitempty"`
 }
 
 // remoteNode is one cluster node address of a remote, decoded from PDM's
@@ -204,6 +209,7 @@ func formatRemoteNodes(specs []string) string {
 // newRemoteLsCmd builds `pmx pdm remote ls` — list every managed remote
 // (GET /remotes/remote).
 func newRemoteLsCmd() *cobra.Command {
+	var folder string
 	cmd := &cobra.Command{
 		Use:     "ls",
 		Short:   "List managed remotes",
@@ -213,7 +219,12 @@ func newRemoteLsCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			deps := cli.GetDeps(cmd)
 
-			resp, err := deps.PDM.Remotes.ListRemote(cmd.Context(), nil)
+			params := &pdmremotes.ListRemoteParams{}
+			if cmd.Flags().Changed("folder") {
+				params.Folder = &folder
+			}
+
+			resp, err := deps.PDM.Remotes.ListRemote(cmd.Context(), params)
 			if err != nil {
 				return fmt.Errorf("list remotes: %w", err)
 			}
@@ -228,7 +239,7 @@ func newRemoteLsCmd() *cobra.Command {
 			}
 			sort.Slice(table, func(i, j int) bool { return table[i].Entry.Id < table[j].Entry.Id })
 
-			headers := []string{"ID", "TYPE", "AUTHID", "NODES", "WEB-URL"}
+			headers := []string{"ID", "TYPE", "AUTHID", "NODES", "WEB-URL", "FOLDER", "DISABLED", "CLUSTER"}
 			rows := make([][]string, 0, len(table))
 			raws := make([]map[string]any, 0, len(table))
 
@@ -236,6 +247,7 @@ func newRemoteLsCmd() *cobra.Command {
 				e := t.Entry
 				rows = append(rows, []string{
 					e.Id, e.Type, e.Authid, formatRemoteNodes(e.Nodes), strPtrString(e.WebUrl),
+					strPtrString(e.Folder), pveBoolPtrString(e.Disable), pveBoolPtrString(e.Cluster),
 				})
 				raws = append(raws, t.Raw)
 			}
@@ -244,6 +256,9 @@ func newRemoteLsCmd() *cobra.Command {
 			return deps.Out.Render(cmd.OutOrStdout(), res, deps.Format)
 		},
 	}
+	cmd.Flags().StringVar(&folder, "folder", "", 
+		"only list remotes "+
+			"in this remote folder (parent and folder names joined by '/')")
 	return cmd
 }
 
@@ -300,12 +315,16 @@ type remoteFlags struct {
 	nodes  []string
 	webUrl string
 
+	folder  string
+	disable bool
+
 	// add-only
 	createToken string
 
 	// update-only
-	del    []string
-	digest string
+	del       []string
+	digest    string
+	aclDigest string
 }
 
 // registerCommon binds the attribute flags accepted by both `add` and `update`.
@@ -317,6 +336,8 @@ func (rf *remoteFlags) registerCommon(cmd *cobra.Command) {
 			"anything else is sent literally (sensitive)")
 	f.StringArrayVar(&rf.nodes, "node", nil, "cluster node address of the remote (repeatable)")
 	f.StringVar(&rf.webUrl, "web-url", "", "configuration for the web UI URL link generation")
+	f.StringVar(&rf.folder, "folder", "", "remote folder to place the remote in (parent and folder names joined by '/')")
+	f.BoolVar(&rf.disable, "disable", false, "disable the remote (--disable=false enables it)")
 }
 
 // registerAdd binds every flag `add` accepts, including the create-only
@@ -334,6 +355,7 @@ func (rf *remoteFlags) registerUpdate(cmd *cobra.Command) {
 	f := cmd.Flags()
 	f.StringArrayVar(&rf.del, "delete", nil, "property name to reset to its default (repeatable)")
 	f.StringVar(&rf.digest, "digest", "", "only update if the current config digest matches")
+	f.StringVar(&rf.aclDigest, "acl-digest", "", "only update if the current ACL config digest matches")
 }
 
 // applyUpdate builds the update payload, forwarding optional flags only when set.
@@ -360,6 +382,15 @@ func (rf *remoteFlags) applyUpdate(cmd *cobra.Command, p *pdmremotes.UpdateRemot
 	}
 	if fl.Changed("digest") {
 		p.Digest = &rf.digest
+	}
+	if fl.Changed("folder") {
+		p.Folder = &rf.folder
+	}
+	if fl.Changed("disable") {
+		p.Disable = &rf.disable
+	}
+	if fl.Changed("acl-digest") {
+		p.AclDigest = &rf.aclDigest
 	}
 
 	return nil
@@ -413,6 +444,12 @@ func newRemoteAddCmd() *cobra.Command {
 			}
 			if fl.Changed("web-url") {
 				params.WebUrl = &rf.webUrl
+			}
+			if fl.Changed("folder") {
+				params.Folder = &rf.folder
+			}
+			if fl.Changed("disable") {
+				params.Disable = &rf.disable
 			}
 
 			err = deps.PDM.Remotes.CreateRemote(cmd.Context(), params)

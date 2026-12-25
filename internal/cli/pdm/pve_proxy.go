@@ -489,12 +489,13 @@ func newPveClusterStatusCmd() *cobra.Command {
 
 			items := decodeRawList(rawItemsOf(resp))
 
-			headers := []string{"ID", "NAME", "TYPE", "IP", "ONLINE", "LOCAL", "LEVEL"}
+			headers := []string{"ID", "NAME", "TYPE", "IP", "ONLINE", "LOCAL", "LEVEL", "CLUSTER-ID"}
 			rows := make([][]string, 0, len(items))
 			for _, m := range items {
 				rows = append(rows, []string{
 					scalarString(m["id"]), scalarString(m["name"]), scalarString(m["type"]), scalarString(m["ip"]),
 					scalarString(m["online"]), scalarString(m["local"]), scalarString(m["level"]),
+					scalarString(m["cluster-id"]),
 				})
 			}
 
@@ -563,6 +564,7 @@ type pveResourceEntry struct {
 	Name   *string           `json:"name,omitempty"`
 	Status *string           `json:"status,omitempty"`
 	Vmid   *pveclient.PVEInt `json:"vmid,omitempty"`
+	Lock   *string           `json:"lock,omitempty"`
 }
 
 // resourceTypeFromID infers a Proxmox resource's type from the
@@ -615,12 +617,12 @@ func newPveClusterResourcesCmd() *cobra.Command {
 				return fmt.Errorf("decode cluster resources for PVE remote %q: %w", remote, err)
 			}
 
-			headers := []string{"TYPE", "ID", "NODE", "NAME", "STATUS", "VMID"}
+			headers := []string{"TYPE", "ID", "NODE", "NAME", "STATUS", "VMID", "LOCK"}
 			rows := make([][]string, 0, len(entries))
 			for _, e := range entries {
 				rows = append(rows, []string{
 					resourceTypeFromID(e.Id), e.Id, strPtrString(e.Node), strPtrString(e.Name),
-					strPtrString(e.Status), pveIntPtrString(e.Vmid),
+					strPtrString(e.Status), pveIntPtrString(e.Vmid), strPtrString(e.Lock),
 				})
 			}
 

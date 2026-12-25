@@ -86,7 +86,13 @@ EMPTY_COLUMN_ALLOWLIST: dict[str, set[str]] = {
     "pdm sdn vnet ls": {"STATE", "TAG", "ALIAS"},
     # No remote in the lab declares a web URL, and PDM leaves worker_id unset
     # on its own node tasks and on the remote task cache.
-    "pdm remote ls": {"WEB-URL"},
+    # Folders, the disabled flag, view comments, and config locks are unset on
+    # an ordinary lab, and a remote's cluster flag is unknown until it answers.
+    "pdm remote ls": {"WEB-URL", "FOLDER", "DISABLED", "CLUSTER"},
+    "pdm config view ls": {"COMMENT", "SOURCE-FOLDER"},
+    "pdm ceph ls": {"MUTED", "REMOTES"},
+    "pdm resource ls": {"LOCK"},
+    "pdm pve cluster resources": {"LOCK"},
     "pdm remote task ls": {"WORKER-ID"},
     "pdm node task ls": {"ID"},
     # The lab has no subscription key, so every node reports notfound.
@@ -104,7 +110,7 @@ EMPTY_COLUMN_ALLOWLIST: dict[str, set[str]] = {
     "pdm pve qemu pending": {"DELETE", "PENDING"},
     # The PDM proxy reports an empty level on every cluster node of an
     # unsubscribed lab, as the native `pve cluster status` already does.
-    "pdm pve cluster status": {"LEVEL"},
+    "pdm pve cluster status": {"LEVEL", "CLUSTER-ID"},
     # Same as the qemu proxy: a lab container has no staged change.
     "pdm pve lxc pending": {"PENDING", "DELETE"},
     # PBS reports a null comment on every notification-matcher field value.

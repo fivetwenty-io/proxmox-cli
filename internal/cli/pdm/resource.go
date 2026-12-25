@@ -78,6 +78,7 @@ func resourceTypeOf(entry map[string]any, id string) string {
 // silently dropped.
 func newResourceLsCmd() *cobra.Command {
 	var (
+		folder       string
 		maxAge       int64
 		resourceType string
 		search       string
@@ -102,6 +103,9 @@ func newResourceLsCmd() *cobra.Command {
 			}
 
 			params := &pdmresources.ListListParams{}
+			if fl.Changed("folder") {
+				params.Folder = new(folder)
+			}
 			if fl.Changed("max-age") {
 				params.MaxAge = new(maxAge)
 			}
@@ -122,6 +126,7 @@ func newResourceLsCmd() *cobra.Command {
 
 			type resourceRow struct {
 				remote, typ, id, name, node, status string
+				lock                                string
 				raw                                 map[string]any
 			}
 			var rows []resourceRow
@@ -158,9 +163,10 @@ func newResourceLsCmd() *cobra.Command {
 					name, _ := m["name"].(string)
 					node, _ := m["node"].(string)
 					status, _ := m["status"].(string)
+					lock, _ := m["lock"].(string)
 
 					rows = append(rows, resourceRow{
-						remote: w.Remote, typ: typ, id: id, name: name, node: node, status: status, raw: m,
+						remote: w.Remote, typ: typ, id: id, name: name, node: node, status: status, lock: lock, raw: m,
 					})
 				}
 			}
@@ -172,12 +178,12 @@ func newResourceLsCmd() *cobra.Command {
 				return rows[i].id < rows[j].id
 			})
 
-			headers := []string{"REMOTE", "TYPE", "ID", "NAME", "NODE", "STATUS"}
+			headers := []string{"REMOTE", "TYPE", "ID", "NAME", "NODE", "STATUS", "LOCK"}
 			tableRows := make([][]string, 0, len(rows))
 			raws := make([]map[string]any, 0, len(rows))
 
 			for _, r := range rows {
-				tableRows = append(tableRows, []string{r.remote, r.typ, r.id, r.name, r.node, r.status})
+				tableRows = append(tableRows, []string{r.remote, r.typ, r.id, r.name, r.node, r.status, r.lock})
 				raws = append(raws, r.raw)
 			}
 
@@ -191,6 +197,9 @@ func newResourceLsCmd() *cobra.Command {
 		"only list this resource type: storage|qemu|lxc|network|datastore|node")
 	f.StringVar(&search, "search", "", "search term to filter resources")
 	f.StringVar(&view, "view", "", "view name")
+	f.StringVar(&folder, "folder", "", 
+		"only list resources of remotes "+
+			"in this remote folder (parent and folder names joined by '/')")
 	return cmd
 }
 
@@ -261,6 +270,7 @@ func newResourceLocationInfoCmd() *cobra.Command {
 // configured/seen resources by type (GET /resources/status).
 func newResourceStatusCmd() *cobra.Command {
 	var (
+		folder string
 		maxAge int64
 		view   string
 	)
@@ -275,6 +285,9 @@ func newResourceStatusCmd() *cobra.Command {
 			fl := cmd.Flags()
 
 			params := &pdmresources.ListStatusParams{}
+			if fl.Changed("folder") {
+				params.Folder = new(folder)
+			}
 			if fl.Changed("max-age") {
 				params.MaxAge = new(maxAge)
 			}
@@ -299,6 +312,9 @@ func newResourceStatusCmd() *cobra.Command {
 	f := cmd.Flags()
 	f.Int64Var(&maxAge, "max-age", 0, "maximum age (seconds) of cached remote resources")
 	f.StringVar(&view, "view", "", "view name")
+	f.StringVar(&folder, "folder", "", 
+		"only count resources of remotes "+
+			"in this remote folder (parent and folder names joined by '/')")
 	return cmd
 }
 
@@ -371,23 +387,40 @@ func newResourceSubscriptionCmd() *cobra.Command {
 	return cmd
 }
 
+// validLeaderboardTypes are the list names accepted by --leaderboard-type on
+// `resource top-entities`, per the PDM API schema.
+var validLeaderboardTypes = []string{
+	"guest-cpu", "guest-memory", "guest-net-in", "guest-net-out", "guest-disk-read", "guest-disk-write",
+	"node-cpu", "node-memory", "storage-usage",
+}
+
+// guestIORanking is one element of the guest-io list: the guests ranked by one
+// byte rate, such as guest-net-in.
+type guestIORanking struct {
+	Ranking string            `json:"ranking"`
+	Entries []json.RawMessage `json:"entries"`
+}
+
 // newResourceTopEntitiesCmd builds `pmx pdm resource top-entities` — show
-// the top guest-CPU, node-CPU, and node-memory entities across every managed
-// remote (GET /resources/top-entities). Each of the three lists is already
-// ranked by the server, so rows preserve API order and are not re-sorted.
+// the resources with the highest usage across every managed remote (GET
+// /resources/top-entities). Each list is already ranked by the server, so
+// rows preserve API order and are not re-sorted.
 func newResourceTopEntitiesCmd() *cobra.Command {
 	var (
-		timeframe string
-		view      string
+		leaderboards []string
+		timeframe    string
+		view         string
 	)
 	cmd := &cobra.Command{
 		Use:   "top-entities",
-		Short: "Show the top entities by CPU/memory usage",
-		Long: "Show the top guest-CPU, node-CPU, and node-memory entities across every managed " +
-			"remote (GET /resources/top-entities). Each list is already ranked by the server; " +
+		Short: "Show the top entities by resource usage",
+		Long: "Show the resources with the highest usage across every managed remote (GET " +
+			"/resources/top-entities). Without --leaderboard-type the server calculates the " +
+			"guest-cpu, node-cpu, and node-memory lists. Each list is already ranked by the server; " +
 			"rows preserve that order and are not re-sorted.",
-		Example: "  pmx pdm resource top-entities --timeframe day",
-		Args:    cobra.NoArgs,
+		Example: `  pmx pdm resource top-entities --timeframe day
+  pmx pdm resource top-entities --leaderboard-type guest-memory --leaderboard-type storage-usage`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			deps := cli.GetDeps(cmd)
 			fl := cmd.Flags()
@@ -396,8 +429,17 @@ func newResourceTopEntitiesCmd() *cobra.Command {
 				return fmt.Errorf("get top entities: --timeframe must be one of %s (got %q)",
 					strings.Join(validRemoteRrdTimeframes, ", "), timeframe)
 			}
+			for _, l := range leaderboards {
+				if !stringInSlice(l, validLeaderboardTypes) {
+					return fmt.Errorf("get top entities: --leaderboard-type must be one of %s (got %q)",
+						strings.Join(validLeaderboardTypes, ", "), l)
+				}
+			}
 
 			params := &pdmresources.ListTopEntitiesParams{}
+			if fl.Changed("leaderboard-type") {
+				params.LeaderboardType = leaderboards
+			}
 			if fl.Changed("timeframe") {
 				params.Timeframe = new(timeframe)
 			}
@@ -410,18 +452,29 @@ func newResourceTopEntitiesCmd() *cobra.Command {
 				return fmt.Errorf("get top entities: %w", err)
 			}
 
+			type group struct {
+				metric string
+				items  []json.RawMessage
+			}
+			groups := []group{
+				{"guest-cpu", resp.GuestCpu},
+				{"guest-memory", resp.GuestMemory},
+				{"node-cpu", resp.NodeCpu},
+				{"node-memory", resp.NodeMemory},
+				{"storage-usage", resp.StorageUsage},
+			}
+			for _, raw := range resp.GuestIo {
+				var r guestIORanking
+				if err := json.Unmarshal(raw, &r); err != nil {
+					return fmt.Errorf("decode top-entities guest-io ranking: %w", err)
+				}
+				groups = append(groups, group{r.Ranking, r.Entries})
+			}
+
 			headers := []string{"METRIC", "REMOTE", "RESOURCE-ID"}
 			var rows [][]string
 			var raws []map[string]any
 
-			groups := []struct {
-				metric string
-				items  []json.RawMessage
-			}{
-				{"guest-cpu", resp.GuestCpu},
-				{"node-cpu", resp.NodeCpu},
-				{"node-memory", resp.NodeMemory},
-			}
 			for _, g := range groups {
 				for _, raw := range g.items {
 					var m map[string]any
@@ -448,6 +501,8 @@ func newResourceTopEntitiesCmd() *cobra.Command {
 		},
 	}
 	f := cmd.Flags()
+	f.StringArrayVar(&leaderboards, "leaderboard-type", nil,
+		"only calculate this list: "+strings.Join(validLeaderboardTypes, "|")+" (repeatable)")
 	f.StringVar(&timeframe, "timeframe", "", "RRD time frame: hour|day|week|month|year|decade")
 	f.StringVar(&view, "view", "", "view name")
 	return cmd

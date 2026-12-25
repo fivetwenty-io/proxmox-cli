@@ -53,6 +53,7 @@ type cephClusterEntry struct {
 // newCephLsCmd builds `pmx pdm ceph ls` — list the Ceph clusters this
 // instance can audit (GET /ceph/clusters).
 func newCephLsCmd() *cobra.Command {
+	var view string
 	cmd := &cobra.Command{
 		Use:     "ls",
 		Short:   "List registered Ceph clusters",
@@ -62,7 +63,12 @@ func newCephLsCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			deps := cli.GetDeps(cmd)
 
-			resp, err := deps.PDM.Ceph.ListClusters(cmd.Context(), nil)
+			params := &pdmceph.ListClustersParams{}
+			if cmd.Flags().Changed("view") {
+				params.View = &view
+			}
+
+			resp, err := deps.PDM.Ceph.ListClusters(cmd.Context(), params)
 			if err != nil {
 				return fmt.Errorf("list ceph clusters: %w", err)
 			}
@@ -76,7 +82,7 @@ func newCephLsCmd() *cobra.Command {
 
 			headers := []string{
 				"CLUSTER", "DISPLAY-NAME", "STATE", "HEALTH", "MEMBER-COUNT",
-				"OSDS-UP", "OSDS-TOTAL", "MONS-IN-QUORUM", "MONS-TOTAL", "REMOTE", "NODE",
+				"OSDS-UP", "OSDS-TOTAL", "MONS-IN-QUORUM", "MONS-TOTAL", "REMOTE", "NODE", "MUTED", "REMOTES",
 			}
 			rows := make([][]string, 0, len(table))
 			raws := make([]map[string]any, 0, len(table))
@@ -89,6 +95,7 @@ func newCephLsCmd() *cobra.Command {
 					scalarString(m["osds-up"]), scalarString(m["osds-total"]),
 					scalarString(m["mons-in-quorum"]), scalarString(m["mons-total"]),
 					scalarString(m["remote"]), scalarString(m["node"]),
+					scalarString(m["muted-count"]), joinList(m["remotes"]),
 				})
 				raws = append(raws, m)
 			}
@@ -97,6 +104,7 @@ func newCephLsCmd() *cobra.Command {
 			return deps.Out.Render(cmd.OutOrStdout(), res, deps.Format)
 		},
 	}
+	cmd.Flags().StringVar(&view, "view", "", "view name")
 	return cmd
 }
 

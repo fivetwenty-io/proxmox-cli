@@ -33,7 +33,8 @@ func newPveFirewallCmd() *cobra.Command {
 // column set; a per-remote listing is rendered in server order like every
 // other "status of all remotes" listing in this package.
 func newPveFirewallStatusCmd() *cobra.Command {
-	return &cobra.Command{
+	var folder string
+	cmd := &cobra.Command{
 		Use:     "status",
 		Short:   "Show firewall status of every managed PVE remote",
 		Long:    "Get firewall status of every managed PVE remote (GET /pve/firewall/status).",
@@ -42,7 +43,12 @@ func newPveFirewallStatusCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			deps := cli.GetDeps(cmd)
 
-			resp, err := deps.PDM.Pve.ListFirewallStatus(cmd.Context(), nil)
+			params := &pdmpve.ListFirewallStatusParams{}
+			if cmd.Flags().Changed("folder") {
+				params.Folder = &folder
+			}
+
+			resp, err := deps.PDM.Pve.ListFirewallStatus(cmd.Context(), params)
 			if err != nil {
 				return fmt.Errorf("list firewall status of every PVE remote: %w", err)
 			}
@@ -60,6 +66,10 @@ func newPveFirewallStatusCmd() *cobra.Command {
 			return deps.Out.Render(cmd.OutOrStdout(), res, deps.Format)
 		},
 	}
+	cmd.Flags().StringVar(&folder, "folder", "", 
+		"only show remotes "+
+			"in this remote folder (parent and folder names joined by '/')")
+	return cmd
 }
 
 // newPveFirewallShowCmd builds `pmx pdm pve firewall show <remote>` — get

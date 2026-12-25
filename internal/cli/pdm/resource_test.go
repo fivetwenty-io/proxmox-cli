@@ -90,7 +90,7 @@ func TestResourceLs_TableTypeColumnShowsResourceType(t *testing.T) {
 		cells = append(cells, row)
 	}
 	require.Len(t, cells, 4, "output:\n%s", buf.String())
-	require.Equal(t, []string{"REMOTE", "TYPE", "ID", "NAME", "NODE", "STATUS"}, cells[0])
+	require.Equal(t, []string{"REMOTE", "TYPE", "ID", "NAME", "NODE", "STATUS", "LOCK"}, cells[0])
 
 	var types []string
 	for _, row := range cells[1:] {
