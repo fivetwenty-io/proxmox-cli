@@ -182,7 +182,7 @@ These commands act on the PVE and PBS remotes of a Proxmox Datacenter Manager.
 
 | Area | Command added | What it exposes |
 |---|---|---|
-| Remote guest configuration | `pmx pdm pve qemu update`, `pmx pdm pve lxc update` | The CPU, memory, and general options, the name or hostname, tags, and notes, with `--delete` and `--digest`. The server rejects every other option |
+| Remote guest configuration | `pmx pdm pve qemu update`, `pmx pdm pve lxc update` | The CPU, memory, and general options, the name or hostname, tags, and notes, with `--delete`, `--revert`, and `--digest`. The server rejects every other option |
 | Remote guest power | `pmx pdm pve qemu reboot\|reset\|suspend`, `pmx pdm pve lxc reboot`, and `--overrule-shutdown` on both `stop` commands | `suspend --todisk` hibernates the VM |
 | Remote bulk actions | `pmx pdm pve bulk start\|shutdown\|hibernate\|migrate` | One task on the remote for the guests listed in `--vmid` |
 | Remote nodes | `pmx pdm pve node update\|reboot\|shutdown`, `pmx pdm pbs reboot\|shutdown` | Node notes and node power, which asks for confirmation |

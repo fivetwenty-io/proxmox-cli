@@ -13,10 +13,10 @@ import (
 	"github.com/fivetwenty-io/proxmox-cli/internal/output"
 )
 
-// The server accepts only the CPU, memory, and general options of a guest,
-// its name or hostname, its tags, and its notes, although the request types
-// of the client list every option Proxmox VE knows. The flags below are
-// limited to those.
+// The Datacenter Manager accepts only a fixed list of guest options, although
+// the request types of the client list every option Proxmox VE knows. The flags
+// below are limited to that list (QEMU_UPDATE_PROPERTIES and
+// LXC_UPDATE_PROPERTIES in its server/src/api/pve/mod.rs).
 
 // remoteGuestChanged returns a pointer to v when flag name was set.
 func remoteGuestChanged[T any](fl *pflag.FlagSet, name string, v *T) *T {
@@ -46,6 +46,10 @@ func remoteGuestUpdateRun(cmd *cobra.Command, kind pveGuestKind, remote, vmid st
 		return fmt.Errorf("update %s %s on PVE remote %q: no changes requested: pass at least one option",
 			kind.noun, vmid, remote)
 	}
+	if tags, err := cmd.Flags().GetStringSlice("tags"); err == nil && cmd.Flags().Changed("tags") && len(tags) == 0 {
+		return fmt.Errorf("update %s %s on PVE remote %q: --tags is empty: use --delete tags to remove all tags",
+			kind.noun, vmid, remote)
+	}
 	if err := write(); err != nil {
 		return fmt.Errorf("update %s %s on PVE remote %q: %w", kind.noun, vmid, remote, err)
 	}
@@ -56,16 +60,18 @@ func remoteGuestUpdateRun(cmd *cobra.Command, kind pveGuestKind, remote, vmid st
 }
 
 const remoteGuestUpdateLong = "Only the options given are sent. Changes that a running guest cannot apply " +
-	"stay pending until it is stopped and started again; 'pending' shows them."
+	"stay pending until it is stopped and started again; 'pending' shows them, and --revert drops them. " +
+	"--delete and --revert take option names as 'config' prints them. The memory size cannot be deleted. " +
+	"Changing the startup order also needs System.Modify on the remote."
 
 // newPveQemuUpdateCmd builds `pmx pdm pve qemu update <remote> <vmid>`.
 func newPveQemuUpdateCmd() *cobra.Command {
 	var (
-		node, digest, name, description, memory, cpu, ostype, bios, agent, startup, keyboard string
-		tags, del                                                                            []string
-		cores, sockets, vcpus, cpuunits, balloon, shares                                     int64
-		cpulimit                                                                             float64
-		numa, onboot, protection, localtime                                                  bool
+		node, digest, name, description, memory, cpu, ostype, agent, startup, keyboard, startdate string
+		tags, del, revert                                                                         []string
+		cores, sockets, vcpus, cpuunits, balloon, shares, migrateSpeed                            int64
+		cpulimit, migrateDowntime                                                                 float64
+		numa, onboot, protection, localtime, allowKsm, autostart, reboot, tdf                     bool
 	)
 	cmd := &cobra.Command{
 		Use:   "update <remote> <vmid>",
@@ -82,34 +88,43 @@ func newPveQemuUpdateCmd() *cobra.Command {
 			fl := cmd.Flags()
 
 			params := &pdmpve.UpdateRemotesQemuConfigParams{
-				Node:        remoteGuestChanged(fl, "node", &node),
-				Digest:      remoteGuestChanged(fl, "digest", &digest),
-				Name:        remoteGuestChanged(fl, "name", &name),
-				Description: remoteGuestChanged(fl, "description", &description),
-				Cores:       remoteGuestChanged(fl, "cores", &cores),
-				Sockets:     remoteGuestChanged(fl, "sockets", &sockets),
-				Vcpus:       remoteGuestChanged(fl, "vcpus", &vcpus),
-				Cpu:         remoteGuestChanged(fl, "cpu", &cpu),
-				Cpulimit:    remoteGuestChanged(fl, "cpulimit", &cpulimit),
-				Cpuunits:    remoteGuestChanged(fl, "cpuunits", &cpuunits),
-				Numa:        remoteGuestChanged(fl, "numa", &numa),
-				Memory:      remoteGuestChanged(fl, "memory", &memory),
-				Balloon:     remoteGuestChanged(fl, "balloon", &balloon),
-				Shares:      remoteGuestChanged(fl, "shares", &shares),
-				Onboot:      remoteGuestChanged(fl, "onboot", &onboot),
-				Startup:     remoteGuestChanged(fl, "startup", &startup),
-				Protection:  remoteGuestChanged(fl, "protection", &protection),
-				Ostype:      remoteGuestChanged(fl, "ostype", &ostype),
-				Bios:        remoteGuestChanged(fl, "bios", &bios),
-				Agent:       remoteGuestChanged(fl, "agent", &agent),
-				Localtime:   remoteGuestChanged(fl, "localtime", &localtime),
-				Keyboard:    remoteGuestChanged(fl, "keyboard", &keyboard),
+				Node:            remoteGuestChanged(fl, "node", &node),
+				Digest:          remoteGuestChanged(fl, "digest", &digest),
+				Name:            remoteGuestChanged(fl, "name", &name),
+				Description:     remoteGuestChanged(fl, "description", &description),
+				Cores:           remoteGuestChanged(fl, "cores", &cores),
+				Sockets:         remoteGuestChanged(fl, "sockets", &sockets),
+				Vcpus:           remoteGuestChanged(fl, "vcpus", &vcpus),
+				Cpu:             remoteGuestChanged(fl, "cpu", &cpu),
+				Cpulimit:        remoteGuestChanged(fl, "cpulimit", &cpulimit),
+				Cpuunits:        remoteGuestChanged(fl, "cpuunits", &cpuunits),
+				Numa:            remoteGuestChanged(fl, "numa", &numa),
+				Memory:          remoteGuestChanged(fl, "memory", &memory),
+				Balloon:         remoteGuestChanged(fl, "balloon", &balloon),
+				Shares:          remoteGuestChanged(fl, "shares", &shares),
+				Onboot:          remoteGuestChanged(fl, "onboot", &onboot),
+				Startup:         remoteGuestChanged(fl, "startup", &startup),
+				Protection:      remoteGuestChanged(fl, "protection", &protection),
+				Ostype:          remoteGuestChanged(fl, "ostype", &ostype),
+				Agent:           remoteGuestChanged(fl, "agent", &agent),
+				Localtime:       remoteGuestChanged(fl, "localtime", &localtime),
+				Keyboard:        remoteGuestChanged(fl, "keyboard", &keyboard),
+				Startdate:       remoteGuestChanged(fl, "startdate", &startdate),
+				AllowKsm:        remoteGuestChanged(fl, "allow-ksm", &allowKsm),
+				Autostart:       remoteGuestChanged(fl, "autostart", &autostart),
+				Reboot:          remoteGuestChanged(fl, "reboot", &reboot),
+				Tdf:             remoteGuestChanged(fl, "tdf", &tdf),
+				MigrateDowntime: remoteGuestChanged(fl, "migrate-downtime", &migrateDowntime),
+				MigrateSpeed:    remoteGuestChanged(fl, "migrate-speed", &migrateSpeed),
 			}
 			if fl.Changed("tags") {
 				params.Tags = tags
 			}
 			if fl.Changed("delete") {
 				params.Delete = del
+			}
+			if fl.Changed("revert") {
+				params.Revert = revert
 			}
 
 			return remoteGuestUpdateRun(cmd, pveGuestQemu, remote, vmid, func() error {
@@ -136,11 +151,19 @@ func newPveQemuUpdateCmd() *cobra.Command {
 	f.StringVar(&startup, "startup", "", "startup and shutdown order, such as order=1,up=30")
 	f.BoolVar(&protection, "protection", false, "protect the VM and its disks from removal")
 	f.StringVar(&ostype, "ostype", "", "guest operating system type, such as l26")
-	f.StringVar(&bios, "bios", "", "BIOS implementation: seabios|ovmf")
 	f.StringVar(&agent, "agent", "", "QEMU guest agent settings, such as enabled=1")
 	f.BoolVar(&localtime, "localtime", false, "set the real time clock to local time")
 	f.StringVar(&keyboard, "keyboard", "", "keyboard layout of the VNC server")
+	f.StringVar(&startdate, "startdate", "",
+		"initial date of the real time clock: now, 2006-06-17, or 2006-06-17T16:01:21")
+	f.BoolVar(&allowKsm, "allow-ksm", false, "allow merging the VM's memory pages with KSM")
+	f.BoolVar(&autostart, "autostart", false, "restart the VM after a crash (currently ignored by Proxmox VE)")
+	f.BoolVar(&reboot, "reboot", false, "allow reboots; with --reboot=false the VM exits instead")
+	f.BoolVar(&tdf, "tdf", false, "enable the time drift fix")
+	f.Float64Var(&migrateDowntime, "migrate-downtime", 0, "maximum tolerated downtime of a migration in seconds")
+	f.Int64Var(&migrateSpeed, "migrate-speed", 0, "maximum speed of a migration in MB/s, 0 for no limit")
 	f.StringSliceVar(&del, "delete", nil, "options to reset to their defaults (comma-separated or repeatable)")
+	f.StringSliceVar(&revert, "revert", nil, "options whose pending change to drop (comma-separated or repeatable)")
 	f.StringVar(&digest, "digest", "", "only change if the configuration still has this digest")
 	return cmd
 }
@@ -148,11 +171,11 @@ func newPveQemuUpdateCmd() *cobra.Command {
 // newPveLxcUpdateCmd builds `pmx pdm pve lxc update <remote> <vmid>`.
 func newPveLxcUpdateCmd() *cobra.Command {
 	var (
-		node, digest, hostname, description, ostype, startup, cmode, timezone string
-		tags, del                                                             []string
-		cores, cpuunits, memory, swap, tty                                    int64
-		cpulimit                                                              float64
-		onboot, protection, console                                           bool
+		node, digest, hostname, description, startup, cmode, timezone string
+		tags, del, revert                                             []string
+		cores, cpuunits, memory, swap, tty                            int64
+		cpulimit                                                      float64
+		onboot, protection, console, debug                            bool
 	)
 	cmd := &cobra.Command{
 		Use:   "update <remote> <vmid>",
@@ -181,7 +204,7 @@ func newPveLxcUpdateCmd() *cobra.Command {
 				Onboot:      remoteGuestChanged(fl, "onboot", &onboot),
 				Startup:     remoteGuestChanged(fl, "startup", &startup),
 				Protection:  remoteGuestChanged(fl, "protection", &protection),
-				Ostype:      remoteGuestChanged(fl, "ostype", &ostype),
+				Debug:       remoteGuestChanged(fl, "debug", &debug),
 				Console:     remoteGuestChanged(fl, "console", &console),
 				Tty:         remoteGuestChanged(fl, "tty", &tty),
 				Cmode:       remoteGuestChanged(fl, "cmode", &cmode),
@@ -192,6 +215,9 @@ func newPveLxcUpdateCmd() *cobra.Command {
 			}
 			if fl.Changed("delete") {
 				params.Delete = del
+			}
+			if fl.Changed("revert") {
+				params.Revert = revert
 			}
 
 			return remoteGuestUpdateRun(cmd, pveGuestLxc, remote, vmid, func() error {
@@ -213,12 +239,13 @@ func newPveLxcUpdateCmd() *cobra.Command {
 	f.BoolVar(&onboot, "onboot", false, "start the container when the node boots")
 	f.StringVar(&startup, "startup", "", "startup and shutdown order, such as order=1,up=30")
 	f.BoolVar(&protection, "protection", false, "protect the container and its disks from removal")
-	f.StringVar(&ostype, "ostype", "", "operating system type of the container")
+	f.BoolVar(&debug, "debug", false, "log more when the container starts")
 	f.BoolVar(&console, "console", false, "attach a console device")
 	f.Int64Var(&tty, "tty", 0, "number of ttys")
 	f.StringVar(&cmode, "cmode", "", "console mode: shell|console|tty")
 	f.StringVar(&timezone, "timezone", "", "time zone of the container, or 'host'")
 	f.StringSliceVar(&del, "delete", nil, "options to reset to their defaults (comma-separated or repeatable)")
+	f.StringSliceVar(&revert, "revert", nil, "options whose pending change to drop (comma-separated or repeatable)")
 	f.StringVar(&digest, "digest", "", "only change if the configuration still has this digest")
 	return cmd
 }

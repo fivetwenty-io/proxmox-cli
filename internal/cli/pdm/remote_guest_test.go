@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 	"github.com/stretchr/testify/require"
 
 	"github.com/fivetwenty-io/proxmox-cli/internal/cli"
@@ -145,4 +146,52 @@ func TestRemoteGuestUpdate_RequiresAChange(t *testing.T) {
 		err := root.Execute()
 		require.ErrorContains(t, err, "no changes requested")
 	}
+}
+
+// The server rejects a request that names any option outside its list, so every
+// flag must map to one of these names.
+func TestRemoteGuestUpdate_FlagsMatchServerAllowlist(t *testing.T) {
+	cases := []struct {
+		cmd     *cobra.Command
+		allowed []string
+	}{
+		{newPveQemuUpdateCmd(), []string{
+			"sockets", "cores", "cpu", "vcpus", "cpulimit", "cpuunits", "numa", "memory", "balloon", "shares",
+			"allow-ksm", "name", "description", "tags", "onboot", "startup", "ostype", "localtime", "startdate",
+			"agent", "protection", "autostart", "keyboard", "migrate-downtime", "migrate-speed", "reboot", "tdf",
+		}},
+		{newPveLxcUpdateCmd(), []string{
+			"cores", "cpulimit", "cpuunits", "memory", "swap", "hostname", "description", "tags", "onboot",
+			"startup", "console", "tty", "cmode", "protection", "timezone", "debug",
+		}},
+	}
+	for _, tc := range cases {
+		var got []string
+		tc.cmd.Flags().VisitAll(func(f *pflag.Flag) { got = append(got, f.Name) })
+		require.ElementsMatch(t, append(tc.allowed, "node", "digest", "delete", "revert"), got)
+	}
+}
+
+func TestRemoteGuestUpdate_RevertAndUnderscoreOptions(t *testing.T) {
+	f, pc := newFakeClient(t)
+	deps := depsFor(t, pc, output.FormatTable, false)
+	var rec recordedRequest
+	recordJSON(f, "PUT /api2/json/pve/remotes/cluster1/qemu/104/config", &rec, nil)
+
+	var buf bytes.Buffer
+	require.NoError(t, run(deps, &buf, newPveQemuCmd(), "qemu", "update", "cluster1", "104",
+		"--revert", "memory", "--migrate-speed", "0", "--migrate-downtime", "0.5", "--reboot=false"))
+	require.Contains(t, strings.Join(rec.form["revert"], ","), "memory")
+	require.Equal(t, "0", rec.form.Get("migrate_speed"))
+	require.Equal(t, "0.5", rec.form.Get("migrate_downtime"))
+	require.Equal(t, "0", rec.form.Get("reboot"))
+	require.Len(t, rec.form, 4)
+}
+
+func TestRemoteGuestUpdate_EmptyTagsPointToDelete(t *testing.T) {
+	_, pc := newFakeClient(t)
+	deps := depsFor(t, pc, output.FormatTable, false)
+	var buf bytes.Buffer
+	err := run(deps, &buf, newPveQemuCmd(), "qemu", "update", "cluster1", "104", "--tags", "")
+	require.ErrorContains(t, err, "--delete tags")
 }
