@@ -20,6 +20,18 @@ var remoteOptionSchemas = []optionschema.Schema{
 		Description: "If given, create this token on the remote and use it.",
 	},
 	{
+		Name:        "disable",
+		Flag:        "disable",
+		Type:        "boolean",
+		Description: "Whether to disable this remote.",
+	},
+	{
+		Name:        "folder",
+		Flag:        "folder",
+		Type:        "string",
+		Description: "Path of a remote folder: the names of its parent folders and its own, joined by '/'.",
+	},
+	{
 		Name:        "nodes",
 		Flag:        "nodes",
 		Type:        "array",
