@@ -929,23 +929,23 @@ instead of through a PDM instance.
 
 | Group | Purpose | Sub-commands |
 |-------|---------|--------------|
-| `remote` | Manage remotes registered with this Proxmox Datacenter Manager | `ls`, `show`, `add`, `update`, `delete`, `version`, `probe-certificate`, `rrddata`, `task`, `updates`, `metric-collection` |
+| `remote` | Manage remotes registered with this Proxmox Datacenter Manager | `ls`, `show`, `add`, `update`, `delete`, `version`, `probe-certificate`, `rrddata`, `task`, `updates`, `metric-collection`, `status`, `package-versions` |
 | `resource` | List and inspect aggregated resources across managed remotes | `ls`, `location-info`, `status`, `subscription`, `top-entities` |
 | `sdn` | Inspect and manage aggregated SDN configuration | `controller`, `vnet`, `zone` |
-| `ceph` | Inspect Ceph clusters registered with managed remotes | `ls`, `status`, `summary`, `flags`, `fs`, `mds`, `mgr`, `mon`, `osd-tree`, `pools` |
+| `ceph` | Inspect and manage Ceph clusters registered with managed remotes | `ls`, `status`, `summary`, `flags`, `flags-update`, `fs`, `mds`, `mgr`, `mon`, `osd` (`in`, `out`), `osd-tree`, `pools` |
 | `subscription` | Manage the subscription key pool and remote subscription status | `key` (`ls`, `show`, `add`, `delete`, `assign`, `unassign`), `node-status`, `check`, `adopt-key`, `adopt-all`, `auto-assign`, `bulk-assign`, `apply-pending`, `clear-pending`, `queue-clear`, `revert-pending-clear` |
-| `user` | Manage Proxmox Datacenter Manager users | `ls`, `show`, `add`, `update`, `delete` |
+| `user` | Manage Proxmox Datacenter Manager users | `ls`, `show`, `add`, `update`, `delete`, `passwd` |
 | `token` | Manage a user's API tokens | `ls`, `show`, `add`, `update`, `delete` |
 | `acl` | Manage the Proxmox Datacenter Manager access control list | `ls`, `update` |
 | `role` | List Proxmox Datacenter Manager roles | `ls` |
-| `permission` | Show effective permissions | `ls` |
+| `permission` | Show effective permissions | `ls`, `projection` |
 | `tfa` | Manage user two-factor authentication entries | `ls`, `show`, `update`, `delete` |
 | `realm` | Manage authentication realms | `ls`, `sync`, `ad`, `ldap`, `openid`, `pam`, `pdm` |
-| `config` | Manage this instance's own host configuration | `acme`, `certificate`, `notes`, `view`, `webauthn` |
-| `node` | Administer this instance's own node(s) | `ls`, `status`, `reboot`, `shutdown`, `config`, `dns`, `time`, `journal`, `syslog`, `report`, `rrddata`, `network`, `apt`, `certificate`, `task`, `subscription` |
+| `config` | Manage this instance's own host configuration | `acme`, `certificate`, `folder`, `notes`, `view`, `webauthn` |
+| `node` | Administer this instance's own node(s) | `ls`, `status`, `reboot`, `shutdown`, `config`, `dns`, `time`, `journal`, `syslog`, `report`, `rrddata`, `network`, `apt`, `certificate`, `task`, `access-log`, `subscription` |
 | `auto-install` | Manage automated installations, prepared answers, and tokens | `installation`, `prepared`, `token` |
-| `pbs` | Proxy operations against managed PBS remotes | `remote`, `scan`, `probe-tls`, `realms`, `status`, `rrddata`, `datastore`, `node`, `task` |
-| `pve` | Proxy operations against managed PVE remotes | `remote`, `scan`, `probe-tls`, `realms`, `options`, `updates`, `cluster`, `firewall`, `node`, `storage`, `task`, `qemu`, `lxc` |
+| `pbs` | Proxy operations against managed PBS remotes | `remote`, `scan`, `probe-tls`, `realms`, `status`, `resources`, `rrddata`, `datastore`, `node`, `task`, `reboot`, `shutdown` |
+| `pve` | Proxy operations against managed PVE remotes | `remote`, `scan`, `probe-tls`, `realms`, `options`, `updates`, `cluster`, `firewall`, `node`, `storage`, `task`, `qemu`, `lxc`, `bulk` |
 
 The PDM version, a reachability check, and a raw API passthrough are shared
 root commands (present under every persona, see [Personas](#personas)), not
