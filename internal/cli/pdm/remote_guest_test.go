@@ -195,3 +195,13 @@ func TestRemoteGuestUpdate_EmptyTagsPointToDelete(t *testing.T) {
 	err := run(deps, &buf, newPveQemuCmd(), "qemu", "update", "cluster1", "104", "--tags", "")
 	require.ErrorContains(t, err, "--delete tags")
 }
+
+func TestRemoteGuestUpdate_RefusesEmptyLists(t *testing.T) {
+	_, pc := newFakeClient(t)
+	deps := depsFor(t, pc, output.FormatTable, false)
+	for _, flag := range []string{"--tags", "--delete", "--revert"} {
+		var buf bytes.Buffer
+		err := run(deps, &buf, newPveLxcCmd(), "lxc", "update", "cluster1", "104", flag, "", "--cores", "2")
+		require.ErrorContains(t, err, flag+" is empty")
+	}
+}

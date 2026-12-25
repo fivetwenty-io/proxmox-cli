@@ -93,6 +93,10 @@ func newPveNodePowerCmd(p remotePowerText) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			deps := cli.GetDeps(cmd)
 			remote, node := args[0], args[1]
+			// The server resolves localhost to whichever node it is connected to.
+			if node == "localhost" {
+				return fmt.Errorf("%s a node of PVE remote %q: name the node instead of localhost", p.phrase, remote)
+			}
 			target := fmt.Sprintf("node %q of PVE remote %q", node, remote)
 			return remotePowerRun(cmd, yes, p, target, func() error {
 				return deps.PDM.Pve.CreateRemotesNodesStatus(cmd.Context(), remote, node,

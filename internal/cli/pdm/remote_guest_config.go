@@ -46,9 +46,19 @@ func remoteGuestUpdateRun(cmd *cobra.Command, kind pveGuestKind, remote, vmid st
 		return fmt.Errorf("update %s %s on PVE remote %q: no changes requested: pass at least one option",
 			kind.noun, vmid, remote)
 	}
-	if tags, err := cmd.Flags().GetStringSlice("tags"); err == nil && cmd.Flags().Changed("tags") && len(tags) == 0 {
-		return fmt.Errorf("update %s %s on PVE remote %q: --tags is empty: use --delete tags to remove all tags",
-			kind.noun, vmid, remote)
+	// The client drops an empty list, so the request would change nothing.
+	for _, name := range []string{"tags", "delete", "revert"} {
+		list, err := cmd.Flags().GetStringSlice(name)
+		if err != nil {
+			return err
+		}
+		if cmd.Flags().Changed(name) && len(list) == 0 {
+			hint := ""
+			if name == "tags" {
+				hint = ": use --delete tags to remove all tags"
+			}
+			return fmt.Errorf("update %s %s on PVE remote %q: --%s is empty%s", kind.noun, vmid, remote, name, hint)
+		}
 	}
 	if err := write(); err != nil {
 		return fmt.Errorf("update %s %s on PVE remote %q: %w", kind.noun, vmid, remote, err)

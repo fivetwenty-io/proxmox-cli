@@ -90,3 +90,16 @@ func TestRemotePower_PromptDeclined(t *testing.T) {
 	require.Empty(t, rec.method)
 	require.Contains(t, buf.String(), "Aborted")
 }
+
+func TestRemoteNodePower_RefusesLocalhost(t *testing.T) {
+	f, pc := newFakeClient(t)
+	deps := depsFor(t, pc, output.FormatTable, false)
+	var rec recordedRequest
+	recordJSON(f, "POST /api2/json/pve/remotes/r1/nodes/localhost/status", &rec, nil)
+	for _, verb := range []string{"reboot", "shutdown"} {
+		var buf bytes.Buffer
+		err := run(deps, &buf, newPveNodeCmd(), "node", verb, "r1", "localhost", "--yes")
+		require.ErrorContains(t, err, "localhost")
+	}
+	require.Empty(t, rec.method)
+}
