@@ -27,9 +27,11 @@ func newRemoteTaskCmd() *cobra.Command {
 		Use:   "task",
 		Short: "List and refresh cached remote tasks",
 		Long: "List background tasks collected from every managed remote, refresh " +
-			"the task cache, and read aggregate task statistics.",
+			"the task cache, read aggregate task statistics, and list guest migrations.",
 	}
-	cmd.AddCommand(newRemoteTaskLsCmd(), newRemoteTaskRefreshCmd(), newRemoteTaskStatisticsCmd())
+	cmd.AddCommand(
+		newRemoteTaskLsCmd(), newRemoteTaskRefreshCmd(), newRemoteTaskStatisticsCmd(), newRemoteTaskMigrationsCmd(),
+	)
 	return cmd
 }
 

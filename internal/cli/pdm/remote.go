@@ -90,10 +90,13 @@ func newRemoteCmd() *cobra.Command {
 		Short: "Manage remotes registered with this Proxmox Datacenter Manager",
 		Long: "List, inspect, add, update, and remove the PVE/PBS remotes this " +
 			"Proxmox Datacenter Manager instance manages, and inspect a remote's " +
-			"version, TLS certificate, RRD metrics, cached tasks, update summary, " +
-			"and metric-collection status.",
+			"version, package versions, TLS certificate, RRD metrics, cached tasks, " +
+			"update summary, and metric-collection status. The status of all remotes " +
+			"can be read at once.",
 	}
 	cmd.AddCommand(
+		newRemoteStatusCmd(),
+		newRemotePackageVersionsCmd(),
 		newRemoteLsCmd(),
 		newRemoteShowCmd(),
 		newRemoteAddCmd(),
