@@ -46,3 +46,16 @@ func TestCommandTree_PasswordExamplesExpandVariables(t *testing.T) {
 
 	require.Empty(t, offenders)
 }
+
+func TestCommandTree_HelpSentencesAreSeparated(t *testing.T) {
+	runOn := regexp.MustCompile(`[a-z)]\.(The|This|It|A|An|Pass|Use|Runs|Without|When|If|With) `)
+
+	var offenders []string
+	walkAllCommands(t, func(c *cobra.Command) {
+		if m := runOn.FindString(c.Long); m != "" {
+			offenders = append(offenders, c.CommandPath()+": "+m)
+		}
+	})
+
+	require.Empty(t, offenders)
+}

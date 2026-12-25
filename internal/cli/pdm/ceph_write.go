@@ -31,7 +31,8 @@ func newCephFlagsUpdateCmd() *cobra.Command {
 		Long: "Set or clear global OSD flags of a Ceph cluster. Give --<flag> to set a flag and " +
 			"--<flag>=false to clear it, and flags that are not given keep their state. Setting " +
 			"--pause stops all client reads and writes on the cluster until it is cleared. The change " +
-			"runs as a task on the remote that the cluster is reached through." + cli.WaitBoundHelp,
+			"runs as a task on the remote that the cluster is reached through. The command blocks until it " +
+			"finishes unless --async is set. " + cli.WaitBoundHelp,
 		Example: `  pmx pdm ceph flags-update <cluster> --noout
   pmx pdm ceph flags-update <cluster> --noout=false --norebalance=false`,
 		Args: cobra.ExactArgs(1),
@@ -114,7 +115,7 @@ func finishCephFlagsTask(cmd *cobra.Command, deps *cli.Deps, raw json.RawMessage
 	if err != nil {
 		return err
 	}
-	prefix, _, qualified := strings.Cut(upid, "!")
+	prefix, _, qualified := strings.Cut(upid, "!UPID:")
 	if !qualified {
 		// Without a remote name there is nothing to poll, so hand back the UPID.
 		return cli.RenderUPID(cmd, deps, upid)

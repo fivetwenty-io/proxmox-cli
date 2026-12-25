@@ -83,3 +83,16 @@ func TestCephOsdInOut(t *testing.T) {
 		})
 	}
 }
+
+// The "!" of a token user in a bare UPID does not name a remote.
+func TestCephFlagsUpdate_BareUPIDOfATokenUser(t *testing.T) {
+	const upid = "UPID:pve1:00000C86:0000000B:685F9A3C:cephflags::root@pam!tok:"
+	f, pc := newFakeClient(t)
+	var rec recordedRequest
+	recordJSON(f, "PUT "+cephClusterPath+"/flags", &rec, upid)
+
+	var buf bytes.Buffer
+	require.NoError(t, run(depsFor(t, pc, output.FormatPlain, false), &buf, newCephFlagsUpdateCmd(),
+		"flags-update", "fsid-1234", "--noout"))
+	require.Contains(t, buf.String(), upid)
+}
