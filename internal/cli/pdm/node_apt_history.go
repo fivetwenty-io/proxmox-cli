@@ -53,9 +53,6 @@ func newNodeAptHistoryCmd() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		if err := aptview.MarkRunningTransactions(res.Rows, items); err != nil {
-			return err
-		}
 		return deps.Out.Render(cmd.OutOrStdout(), res, deps.Format)
 	}
 	return cmd

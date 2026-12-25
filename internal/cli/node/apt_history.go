@@ -17,7 +17,7 @@ func newAptHistoryCmd() *cobra.Command {
 		Short: "List the package transactions of a node",
 		Long: "List the APT transactions that ran on the resolved node, newest first, with when each " +
 			"started and ended, the command line that ran it, a count of what it did to packages, and " +
-			"any error. --since and --until take a UNIX epoch or an RFC 3339 time. The START and INDEX " +
+			"any error. END reads running while a transaction is still in progress. --since and --until take a UNIX epoch or an RFC 3339 time. The START and INDEX " +
 			"columns name a transaction for 'apt termlog' and 'apt transaction-changelogs', and the " +
 			"package list of each transaction is in the json and yaml output. Reading the history " +
 			"needs Sys.Audit on /nodes/{node}.",

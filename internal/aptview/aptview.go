@@ -246,6 +246,9 @@ func HistoryResult(raws []json.RawMessage, raw any) (output.Result, error) {
 			output.Cell(e["command-line"]), actionSummary(e["packages"]), output.Cell(e["error"]),
 		})
 	}
+	if err := markRunningTransactions(rows, raws); err != nil {
+		return output.Result{}, err
+	}
 	return output.Result{
 		Headers: []string{"START", "INDEX", "END", "COMMAND", "PACKAGES", "ERROR"}, Rows: rows, Raw: raw,
 	}, nil
@@ -368,11 +371,10 @@ func TextResult(raw json.RawMessage) output.Result {
 	return output.Result{Message: text, Raw: text}
 }
 
-// MarkRunningTransactions writes "running" in the END cell of each transaction
+// markRunningTransactions writes "running" in the END cell of each transaction
 // that has no end time because it is still running. rows and raws are in the
-// same order, as HistoryResult
-// returns them.
-func MarkRunningTransactions(rows [][]string, raws []json.RawMessage) error {
+// same order.
+func markRunningTransactions(rows [][]string, raws []json.RawMessage) error {
 	const endColumn = 2
 
 	for i, raw := range raws {

@@ -171,8 +171,8 @@ func remoteAptHistoryCmd(api remoteAptAPI) *cobra.Command {
 	var flags *aptview.HistoryFlags
 	cmd := remoteAptCmd(api, "history",
 		"List the package transactions of a "+api.label+" remote's node",
-		"List the APT transactions that ran on a node of a "+api.label+" remote, newest first. --since and "+
-			"--until take a UNIX epoch or an RFC 3339 time. The START and INDEX columns name a transaction "+
+		"List the APT transactions that ran on a node of a "+api.label+" remote, newest first. END "+
+			"reads running while a transaction is still in progress. --since and --until take a UNIX epoch or an RFC 3339 time. The START and INDEX columns name a transaction "+
 			"for 'termlog' and 'transaction-changelogs', and the package list of each transaction is in the "+
 			"json and yaml output",
 		" --limit 10", "the package history",
