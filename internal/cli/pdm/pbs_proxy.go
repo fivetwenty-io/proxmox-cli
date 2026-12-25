@@ -52,7 +52,8 @@ func newPbsCmd() *cobra.Command {
 		Long: "Discover, inspect, and manage the PBS (Proxmox Backup Server) remotes " +
 			"this Proxmox Datacenter Manager instance manages: connection discovery, " +
 			"the PBS remote directory, per-remote status and RRD metrics, datastores, " +
-			"remote nodes (APT, subscription), and remote tasks.",
+			"remote nodes (APT, subscription), resources, reboot and shutdown, and " +
+			"remote tasks.",
 	}
 	cmd.AddCommand(
 		newPbsRemoteCmd(),
@@ -64,6 +65,9 @@ func newPbsCmd() *cobra.Command {
 		newPbsDatastoreCmd(),
 		newPbsNodeCmd(),
 		newPbsTaskCmd(),
+		newPbsResourcesCmd(),
+		newPbsPowerCmd(remoteReboot),
+		newPbsPowerCmd(remoteShutdown),
 	)
 	return cmd
 }

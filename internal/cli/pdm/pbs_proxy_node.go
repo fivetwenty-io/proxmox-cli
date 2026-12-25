@@ -39,6 +39,7 @@ func newPbsNodeAptCmd() *cobra.Command {
 		newPbsNodeAptRepositoriesCmd(),
 		newPbsNodeAptChangelogCmd(),
 	)
+	cmd.AddCommand(remoteAptCmds(remoteAptPbs)...)
 	return cmd
 }
 

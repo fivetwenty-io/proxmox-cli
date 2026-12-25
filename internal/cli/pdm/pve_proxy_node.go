@@ -22,7 +22,8 @@ func newPveNodeCmd() *cobra.Command {
 		Use:   "node",
 		Short: "Inspect and manage a PVE remote's node(s)",
 		Long: "Inspect and manage a PVE remote's node(s): status, configuration, network " +
-			"interfaces, RRD metrics, subscription, APT packages, firewall, and SDN VRF lookups.",
+			"interfaces, RRD metrics, subscription, APT packages, firewall, SDN VRF lookups, " +
+			"capabilities, notes, reboot, and shutdown.",
 	}
 	cmd.AddCommand(
 		newPveNodeLsCmd(),
@@ -34,6 +35,10 @@ func newPveNodeCmd() *cobra.Command {
 		newPveNodeAptCmd(),
 		newPveNodeFirewallCmd(),
 		newPveNodeSdnCmd(),
+		newPveNodeUpdateCmd(),
+		newPveNodePowerCmd(remoteReboot),
+		newPveNodePowerCmd(remoteShutdown),
+		newPveNodeCapabilitiesCmd(),
 	)
 	return cmd
 }
@@ -130,8 +135,7 @@ func newPveNodeStatusCmd() *cobra.Command {
 
 // newPveNodeConfigCmd builds `pmx pdm pve node config <remote> <node>` —
 // get config for the node (GET /pve/remotes/{remote}/nodes/{node}/config).
-// There is no corresponding update method in the generated Service
-// interface, so this command is read-only.
+// The sibling `node update` writes the node's notes.
 func newPveNodeConfigCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:     "config <remote> <node>",
@@ -330,6 +334,7 @@ func newPveNodeAptCmd() *cobra.Command {
 		newPveNodeAptRepositoriesCmd(),
 		newPveNodeAptChangelogCmd(),
 	)
+	cmd.AddCommand(remoteAptCmds(remoteAptPve)...)
 	return cmd
 }
 
