@@ -60,6 +60,8 @@ EMPTY_COLUMN_ALLOWLIST: dict[str, set[str]] = {
     # No host firewall rule in the lab restricts a destination.
     "pve node firewall rules list": {"DEST"},
     "pve pool list": {"COMMENT"},
+    # An idle server runs only package and log rotation tasks, which name no object.
+    "pbs node tasks ls": {"ID"},
     # /cluster/resources carries no pid; only the per-node list does.
     "pve qemu list": {"PID"},
     # No lab guest trips a risk, and no lab guest sets explicit CPU flags.

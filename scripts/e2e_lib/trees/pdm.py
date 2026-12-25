@@ -34,6 +34,13 @@ from ..context import CmdResult, Ctx
 # of its ACLs; the sweep's token context skips them instead of failing.
 TICKET_ONLY = {"permission check failed": "endpoint accepts only ticket auth (API tokens get 403)"}
 
+# The permission projection answers only a ticket session.
+TOKEN_REFUSED = {"API tokens must query": "endpoint describes a ticket session, which a token has none of"}
+
+# The VRF reads answer only for an EVPN zone, and the lab may define only simple
+# and VXLAN zones.
+NOT_EVPN = {"is not an EVPN zone": "the remote's SDN zone is not an EVPN zone"}
+
 # A PDM answers about remotes it cannot currently reach by returning the
 # remote's own transport error. That is the remote being down, not the CLI
 # being wrong, so the proxied checks skip on it.
@@ -194,7 +201,7 @@ def _access(ctx: Ctx) -> None:
         ctx.check("realm ls", "pdm", "realm", "ls", validate=is_list)
         # The projection describes a ticket session, which a token does not have.
         ctx.check("permission projection", "pdm", "permission", "projection",
-                  skip_on=TICKET_ONLY)
+                  skip_on=TOKEN_REFUSED)
         ctx.check("acl ls", "pdm", "acl", "ls", validate=is_list)
         # The TFA index lists only users that have a factor enrolled, so it is
         # empty on a fresh PDM; `tfa show` is per-user and answers regardless.
@@ -573,13 +580,13 @@ def _proxy_pve_node(ctx: Ctx, remote: str) -> None:
         if vnet:
             ctx.check("pve node sdn vnet mac-vrf", "pdm", "pve", "node", "sdn",
                       "vnet", "mac-vrf", remote, node, vnet,
-                      skip_on=TICKET_ONLY)
+                      skip_on=TICKET_ONLY | NOT_EVPN)
         else:
             ctx.skip("pve node sdn vnet mac-vrf", "no SDN vnet on this remote")
         if zone:
             ctx.check("pve node sdn zone ip-vrf", "pdm", "pve", "node", "sdn",
                       "zone", "ip-vrf", remote, node, zone,
-                      skip_on=TICKET_ONLY)
+                      skip_on=TICKET_ONLY | NOT_EVPN)
         else:
             ctx.skip("pve node sdn zone ip-vrf", "no SDN zone on this remote")
 
