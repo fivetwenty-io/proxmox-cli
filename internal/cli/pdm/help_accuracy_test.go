@@ -16,3 +16,8 @@ func TestHelp_MigrationsListsOnlyRunningTasks(t *testing.T) {
 func TestHelp_CephFlagsUpdateSaysItBlocks(t *testing.T) {
 	require.Contains(t, newCephFlagsUpdateCmd().Long, "blocks until it finishes unless --async is set. ")
 }
+
+func TestHelp_TopEntitiesGuestIOIgnoresTimeframe(t *testing.T) {
+	require.Contains(t, newResourceTopEntitiesCmd().Long,
+		"guest I/O rankings always use daily history and ignore --timeframe")
+}

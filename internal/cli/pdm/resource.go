@@ -417,7 +417,8 @@ func newResourceTopEntitiesCmd() *cobra.Command {
 		Long: "Show the resources with the highest usage across every managed remote (GET " +
 			"/resources/top-entities). Without --leaderboard-type the server calculates the " +
 			"guest-cpu, node-cpu, and node-memory lists. Each list is already ranked by the server; " +
-			"rows preserve that order and are not re-sorted.",
+			"rows preserve that order and are not re-sorted. The guest I/O rankings always use daily " +
+			"history and ignore --timeframe.",
 		Example: `  pmx pdm resource top-entities --timeframe day
   pmx pdm resource top-entities --leaderboard-type guest-memory --leaderboard-type storage-usage`,
 		Args: cobra.NoArgs,
