@@ -3,7 +3,6 @@ package pbs
 import (
 	"encoding/json"
 	"fmt"
-	"net/url"
 	"strconv"
 
 	"github.com/spf13/cobra"
@@ -238,30 +237,18 @@ func newGroupNotesCmd() *cobra.Command {
 	return cmd
 }
 
-// fetchGroupNotes retrieves the free-text notes for a backup group. Same raw
-// transport workaround as fetchSnapshotNotes (see its comment): the
-// generated Admin.ListDatastoreGroupNotes binding discards its response
-// body, so this calls the shared raw transport directly against the
-// identical path and params.
+// fetchGroupNotes retrieves the free-text notes for a backup group.
 func fetchGroupNotes(cmd *cobra.Command, deps *cli.Deps, store, btype, bid string, ns *string) (string, error) {
-	params := map[string]any{
-		"backup-type": btype,
-		"backup-id":   bid,
-	}
-	if ns != nil {
-		params["ns"] = *ns
-	}
+	params := &pbsadmin.ListDatastoreGroupNotesParams{BackupType: btype, BackupId: bid, Ns: ns}
 
-	path := "/admin/datastore/" + url.PathEscape(store) + "/group-notes"
-
-	data, err := deps.PBS.Raw.GetCtx(cmd.Context(), path, params)
+	resp, err := deps.PBS.Admin.ListDatastoreGroupNotes(cmd.Context(), store, params)
 	if err != nil {
 		return "", fmt.Errorf("get notes for group in datastore %q: %w", store, err)
 	}
 
-	notes, ok := data.(string)
-	if !ok {
-		return "", fmt.Errorf("get notes for group in datastore %q: unexpected response type %T", store, data)
+	var notes string
+	if err := json.Unmarshal(*resp, &notes); err != nil {
+		return "", fmt.Errorf("get notes for group in datastore %q: unexpected response type: %w", store, err)
 	}
 
 	return notes, nil

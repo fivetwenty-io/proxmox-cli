@@ -1,6 +1,7 @@
 package pbs
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -108,10 +109,9 @@ func newNodeServicesLsCmd(nf *nodeFlags) *cobra.Command {
 
 // fetchNodeServiceState retrieves a service's state via the raw transport.
 //
-// The generated Nodes.ListServicesState binding discards its response body
-// (the PBS API schema gives this endpoint no documented return type), so
-// this bypasses it via the shared raw transport to recover the actual
-// service state fields.
+// This stays on the raw transport because the typed reply of
+// Nodes.ListServicesState has no active-state field, so the typed call would
+// drop a value this command shows.
 func fetchNodeServiceState(cmd *cobra.Command, deps *cli.Deps, node, svc string) (nodeServiceStateEntry, error) {
 	path := fmt.Sprintf("/nodes/%s/services/%s/state", url.PathEscape(node), url.PathEscape(svc))
 
@@ -212,13 +212,6 @@ func newNodeServicesStateCmd(nf *nodeFlags) *cobra.Command {
 
 // newNodeServiceActionCmd builds a `pmx pbs node services <verb> <svc>`
 // command (POST /nodes/{node}/services/{service}/<verb>).
-//
-// The generated Nodes.CreateServices{Start,Stop,Restart,Reload} bindings
-// discard their response body (the PBS API schema gives these endpoints no
-// documented return type), even though the equivalent PVE-side endpoints —
-// confirmed async, UPID-bearing — share the same lifecycle semantics. This
-// bypasses the discarding binding via the shared raw transport to recover
-// the task UPID and support --async like every other PBS lifecycle command.
 func newNodeServiceActionCmd(nf *nodeFlags, verb, pastTense, short, long string) *cobra.Command {
 	return &cobra.Command{
 		Use:     fmt.Sprintf("%s <svc>", verb),
@@ -230,10 +223,12 @@ func newNodeServiceActionCmd(nf *nodeFlags, verb, pastTense, short, long string)
 			deps := cli.GetDeps(cmd)
 			svc := args[0]
 
-			path := fmt.Sprintf("/nodes/%s/services/%s/%s", url.PathEscape(nf.node), url.PathEscape(svc), verb)
 			msg := fmt.Sprintf("Service %q on node %q %s.", svc, nf.node, pastTense)
 
-			err := nodeFinishAsync(cmd, deps, http.MethodPost, path, nil, msg)
+			raw, err := nodeServiceAction(cmd.Context(), deps, nf.node, svc, verb)
+			if err == nil {
+				err = finishAsync(cmd, deps, raw, msg)
+			}
 			if err != nil {
 				return fmt.Errorf("%s service %q on node %q: %w", verb, svc, nf.node, err)
 			}
@@ -241,4 +236,31 @@ func newNodeServiceActionCmd(nf *nodeFlags, verb, pastTense, short, long string)
 			return nil
 		},
 	}
+}
+
+// nodeServiceAction calls the start, stop, restart, or reload endpoint of a
+// service and returns the reply, which names the task it started.
+func nodeServiceAction(ctx context.Context, deps *cli.Deps, node, svc, verb string) (json.RawMessage, error) {
+	var (
+		resp *json.RawMessage
+		err  error
+	)
+
+	switch verb {
+	case "start":
+		resp, err = deps.PBS.Nodes.CreateServicesStart(ctx, node, svc)
+	case "stop":
+		resp, err = deps.PBS.Nodes.CreateServicesStop(ctx, node, svc)
+	case "restart":
+		resp, err = deps.PBS.Nodes.CreateServicesRestart(ctx, node, svc)
+	case "reload":
+		resp, err = deps.PBS.Nodes.CreateServicesReload(ctx, node, svc)
+	default:
+		return nil, fmt.Errorf("unsupported service action %q", verb)
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	return *resp, nil
 }

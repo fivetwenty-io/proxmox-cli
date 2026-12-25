@@ -2,8 +2,6 @@ package pbs
 
 import (
 	"fmt"
-	"net/http"
-	"net/url"
 
 	"github.com/spf13/cobra"
 
@@ -108,12 +106,6 @@ func newNodeCertificatesAcmeCmd(nf *nodeFlags) *cobra.Command {
 // newNodeCertificatesAcmeOrderCmd builds
 // `pmx pbs node certificates acme order` — order a new ACME certificate
 // (POST /nodes/{node}/certificates/acme/certificate).
-//
-// The generated Nodes.CreateCertificatesAcmeCertificate binding discards its
-// response body entirely (no data type at all in its signature), even
-// though ordering a certificate from an external ACME directory is
-// necessarily an asynchronous task. This bypasses it via the shared raw
-// transport to recover the task UPID and support --async.
 func newNodeCertificatesAcmeOrderCmd(nf *nodeFlags) *cobra.Command {
 	var (
 		force bool
@@ -135,15 +127,17 @@ func newNodeCertificatesAcmeOrderCmd(nf *nodeFlags) *cobra.Command {
 					nf.node)
 			}
 
-			body := map[string]any{}
+			params := &pbsnodes.CreateCertificatesAcmeCertificateParams{}
 			if cmd.Flags().Changed("force") {
-				body["force"] = force
+				params.Force = new(force)
 			}
 
-			path := fmt.Sprintf("/nodes/%s/certificates/acme/certificate", url.PathEscape(nf.node))
 			msg := fmt.Sprintf("ACME certificate ordered on node %q.", nf.node)
 
-			err := nodeFinishAsync(cmd, deps, http.MethodPost, path, body, msg)
+			resp, err := deps.PBS.Nodes.CreateCertificatesAcmeCertificate(cmd.Context(), nf.node, params)
+			if err == nil {
+				err = finishAsync(cmd, deps, *resp, msg)
+			}
 			if err != nil {
 				return fmt.Errorf("order ACME certificate on node %q: %w", nf.node, err)
 			}
@@ -161,9 +155,6 @@ func newNodeCertificatesAcmeOrderCmd(nf *nodeFlags) *cobra.Command {
 // newNodeCertificatesAcmeRenewCmd builds
 // `pmx pbs node certificates acme renew` — renew the current ACME
 // certificate (PUT /nodes/{node}/certificates/acme/certificate).
-//
-// Same discarded-body workaround as newNodeCertificatesAcmeOrderCmd (see its
-// comment).
 func newNodeCertificatesAcmeRenewCmd(nf *nodeFlags) *cobra.Command {
 	var (
 		force bool
@@ -186,15 +177,17 @@ func newNodeCertificatesAcmeRenewCmd(nf *nodeFlags) *cobra.Command {
 					nf.node)
 			}
 
-			body := map[string]any{}
+			params := &pbsnodes.UpdateCertificatesAcmeCertificateParams{}
 			if cmd.Flags().Changed("force") {
-				body["force"] = force
+				params.Force = new(force)
 			}
 
-			path := fmt.Sprintf("/nodes/%s/certificates/acme/certificate", url.PathEscape(nf.node))
 			msg := fmt.Sprintf("ACME certificate renewed on node %q.", nf.node)
 
-			err := nodeFinishAsync(cmd, deps, http.MethodPut, path, body, msg)
+			resp, err := deps.PBS.Nodes.UpdateCertificatesAcmeCertificate(cmd.Context(), nf.node, params)
+			if err == nil {
+				err = finishAsync(cmd, deps, *resp, msg)
+			}
 			if err != nil {
 				return fmt.Errorf("renew ACME certificate on node %q: %w", nf.node, err)
 			}

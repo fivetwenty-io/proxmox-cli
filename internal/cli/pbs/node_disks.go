@@ -395,11 +395,9 @@ func newNodeDisksDirectoryCreateCmd(nf *nodeFlags) *cobra.Command {
 // <name>` — remove a directory mount unit (DELETE
 // /nodes/{node}/disks/directory/{name}).
 //
-// The generated Nodes.DeleteDisksDirectory binding discards its response
-// body entirely (no data type at all in its signature), even though
-// unmounting and removing a datastore mount unit is a background task on
-// the equivalent PVE-side workflow. This bypasses it via the shared raw
-// transport to recover the task UPID and support --async.
+// This stays on the raw transport because the typed Nodes.DeleteDisksDirectory
+// call returns only an error. The raw reply keeps a task UPID if the server
+// sends one, so the command can wait on it.
 func newNodeDisksDirectoryDeleteCmd(nf *nodeFlags) *cobra.Command {
 	var yes bool
 

@@ -199,10 +199,6 @@ func newNodeTasksShowCmd(nf *nodeFlags) *cobra.Command {
 
 // newNodeTasksLogCmd builds `pmx pbs node tasks log <upid>` — read a task's
 // log (GET /nodes/{node}/tasks/{upid}/log).
-//
-// The generated Nodes.ListTasksLog binding discards its response body (the
-// PBS API schema gives this endpoint no documented return type), so this
-// bypasses it via the shared raw transport to recover the actual log lines.
 func newNodeTasksLogCmd(nf *nodeFlags) *cobra.Command {
 	var (
 		start, limit int64
@@ -235,6 +231,8 @@ func newNodeTasksLogCmd(nf *nodeFlags) *cobra.Command {
 
 			path := fmt.Sprintf("/nodes/%s/tasks/%s/log", url.PathEscape(nf.node), url.PathEscape(upid))
 
+			// This stays on the raw transport because the typed Nodes.ListTasksLog
+			// reply is a list, and --download can answer with plain text.
 			raw, err := nodeRawCall(cmd.Context(), deps, http.MethodGet, path, body)
 			if err != nil {
 				return fmt.Errorf("read log of task %q on node %q: %w", upid, nf.node, err)

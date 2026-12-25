@@ -159,7 +159,7 @@ func TestNodeRrd_RequiresValidTimeframe(t *testing.T) {
 func TestNodeRrd_RendersRaw(t *testing.T) {
 	f, pc := newFakeClient(t)
 	var rec recordedRequest
-	recordJSON(f, "GET "+nodeAPIBase+"/rrd", &rec, map[string]any{"x": []int{1, 2, 3}})
+	recordJSON(f, "GET "+nodeAPIBase+"/rrd", &rec, []map[string]any{{"time": 1700000000}})
 
 	deps := depsFor(t, pc, output.FormatTable, false)
 	var buf bytes.Buffer

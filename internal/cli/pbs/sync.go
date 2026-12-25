@@ -3,7 +3,6 @@ package pbs
 import (
 	"encoding/json"
 	"fmt"
-	"net/url"
 	"slices"
 	"sort"
 
@@ -15,6 +14,8 @@ import (
 
 	pbsadmin "github.com/fivetwenty-io/proxmox-apiclient-go/v3/pkg/pbs/admin"
 	pbsconfig "github.com/fivetwenty-io/proxmox-apiclient-go/v3/pkg/pbs/config"
+	pbspull "github.com/fivetwenty-io/proxmox-apiclient-go/v3/pkg/pbs/pull"
+	pbspush "github.com/fivetwenty-io/proxmox-apiclient-go/v3/pkg/pbs/push"
 )
 
 // syncSyncDirections are the sync-direction enum values PBS accepts wherever
@@ -684,14 +685,6 @@ func newSyncJobDeleteCmd() *cobra.Command {
 
 // newSyncJobRunCmd builds `pmx pbs sync job run <id>` — manually trigger a
 // scheduled sync job (POST /admin/sync/{id}/run).
-//
-// The generated Admin.CreateSyncRun binding is error-only: it discards the
-// UPID the server actually returns for this endpoint (unlike prune/verify
-// job run, which really do report only success/failure). To surface that
-// UPID and support --async / task-wait semantics, this command bypasses that
-// binding and issues the POST directly through the shared raw client
-// (deps.PBS.Raw), which every generated service method is itself built on
-// top of, so the request shape (path, auth, error handling) is identical.
 func newSyncJobRunCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "run <id>",
@@ -708,23 +701,12 @@ func newSyncJobRunCmd() *cobra.Command {
 				return fmt.Errorf("job id must not be empty")
 			}
 
-			path := "/admin/sync/" + url.PathEscape(id) + "/run"
-
-			resp, err := deps.PBS.Raw.PostRawCtx(cmd.Context(), path, nil)
+			resp, err := deps.PBS.Admin.CreateSyncRun(cmd.Context(), id)
 			if err != nil {
 				return fmt.Errorf("run sync job %q: %w", id, err)
 			}
 
-			if resp == nil {
-				return fmt.Errorf("run sync job %q: nil response from PBS", id)
-			}
-
-			raw, err := json.Marshal(resp.Data)
-			if err != nil {
-				return fmt.Errorf("run sync job %q: encode response: %w", id, err)
-			}
-
-			return finishAsync(cmd, deps, raw, fmt.Sprintf("Sync job %q finished.", id))
+			return finishAsync(cmd, deps, *resp, fmt.Sprintf("Sync job %q finished.", id))
 		},
 	}
 	return cmd
@@ -732,11 +714,6 @@ func newSyncJobRunCmd() *cobra.Command {
 
 // newSyncPullCmd builds `pmx pbs sync pull` — run a one-shot pull sync from
 // a remote datastore into a local datastore (POST /pull).
-//
-// The generated Pull.Pull binding is error-only: it discards the UPID the
-// server returns for this endpoint. To surface that UPID and support
-// --async / task-wait semantics, this command bypasses that binding and
-// issues the POST directly through the shared raw client (deps.PBS.Raw).
 func newSyncPullCmd() *cobra.Command {
 	var (
 		burstIn        string
@@ -779,57 +756,54 @@ func newSyncPullCmd() *cobra.Command {
 			}
 
 			fl := cmd.Flags()
-			body := map[string]any{
-				"remote-store": remoteStore,
-				"store":        store,
-			}
+			params := &pbspull.PullParams{RemoteStore: remoteStore, Store: store}
 			if remote != "" {
-				body["remote"] = remote
+				params.Remote = new(remote)
 			}
 			if fl.Changed("burst-in") {
-				body["burst-in"] = burstIn
+				params.BurstIn = new(burstIn)
 			}
 			if fl.Changed("burst-out") {
-				body["burst-out"] = burstOut
+				params.BurstOut = new(burstOut)
 			}
 			if fl.Changed("decryption-keys") {
-				body["decryption-keys"] = decryptionKeys
+				params.DecryptionKeys = decryptionKeys
 			}
 			if fl.Changed("encrypted-only") {
-				body["encrypted-only"] = encryptedOnly
+				params.EncryptedOnly = new(encryptedOnly)
 			}
 			if fl.Changed("group-filter") {
-				body["group-filter"] = groupFilter
+				params.GroupFilter = groupFilter
 			}
 			if fl.Changed("max-depth") {
-				body["max-depth"] = maxDepth
+				params.MaxDepth = new(maxDepth)
 			}
 			if fl.Changed("ns") {
-				body["ns"] = ns
+				params.Ns = new(ns)
 			}
 			if fl.Changed("rate-in") {
-				body["rate-in"] = rateIn
+				params.RateIn = new(rateIn)
 			}
 			if fl.Changed("rate-out") {
-				body["rate-out"] = rateOut
+				params.RateOut = new(rateOut)
 			}
 			if fl.Changed("remote-ns") {
-				body["remote-ns"] = remoteNs
+				params.RemoteNs = new(remoteNs)
 			}
 			if fl.Changed("remove-vanished") {
-				body["remove-vanished"] = removeVanished
+				params.RemoveVanished = new(removeVanished)
 			}
 			if fl.Changed("resync-corrupt") {
-				body["resync-corrupt"] = resyncCorrupt
+				params.ResyncCorrupt = new(resyncCorrupt)
 			}
 			if fl.Changed("transfer-last") {
-				body["transfer-last"] = transferLast
+				params.TransferLast = new(transferLast)
 			}
 			if fl.Changed("verified-only") {
-				body["verified-only"] = verifiedOnly
+				params.VerifiedOnly = new(verifiedOnly)
 			}
 			if fl.Changed("worker-threads") {
-				body["worker-threads"] = workerThreads
+				params.WorkerThreads = new(workerThreads)
 			}
 
 			source := fmt.Sprintf("remote %q", remote)
@@ -837,21 +811,12 @@ func newSyncPullCmd() *cobra.Command {
 				source = fmt.Sprintf("local datastore %q", remoteStore)
 			}
 
-			resp, err := deps.PBS.Raw.PostRawCtx(cmd.Context(), "/pull", body)
+			resp, err := deps.PBS.Pull.Pull(cmd.Context(), params)
 			if err != nil {
 				return fmt.Errorf("pull datastore %q from %s: %w", store, source, err)
 			}
 
-			if resp == nil {
-				return fmt.Errorf("pull datastore %q from %s: nil response from PBS", store, source)
-			}
-
-			raw, err := json.Marshal(resp.Data)
-			if err != nil {
-				return fmt.Errorf("pull datastore %q: encode response: %w", store, err)
-			}
-
-			return finishAsync(cmd, deps, raw,
+			return finishAsync(cmd, deps, *resp,
 				fmt.Sprintf("Pull of datastore %q from %s finished.", store, source))
 		},
 	}
@@ -882,11 +847,6 @@ func newSyncPullCmd() *cobra.Command {
 
 // newSyncPushCmd builds `pmx pbs sync push` — run a one-shot push sync from
 // a local datastore to a remote datastore (POST /push).
-//
-// The generated Push.Push binding is error-only: it discards the UPID the
-// server returns for this endpoint. To surface that UPID and support
-// --async / task-wait semantics, this command bypasses that binding and
-// issues the POST directly through the shared raw client (deps.PBS.Raw).
 func newSyncPushCmd() *cobra.Command {
 	var (
 		burstIn        string
@@ -931,69 +891,56 @@ func newSyncPushCmd() *cobra.Command {
 			}
 
 			fl := cmd.Flags()
-			body := map[string]any{
-				"remote":       remote,
-				"remote-store": remoteStore,
-				"store":        store,
-			}
+			params := &pbspush.PushParams{Remote: remote, RemoteStore: remoteStore, Store: store}
 			if fl.Changed("burst-in") {
-				body["burst-in"] = burstIn
+				params.BurstIn = new(burstIn)
 			}
 			if fl.Changed("burst-out") {
-				body["burst-out"] = burstOut
+				params.BurstOut = new(burstOut)
 			}
 			if fl.Changed("encrypted-only") {
-				body["encrypted-only"] = encryptedOnly
+				params.EncryptedOnly = new(encryptedOnly)
 			}
 			if fl.Changed("encryption-key") {
-				body["encryption-key"] = encryptionKey
+				params.EncryptionKey = new(encryptionKey)
 			}
 			if fl.Changed("group-filter") {
-				body["group-filter"] = groupFilter
+				params.GroupFilter = groupFilter
 			}
 			if fl.Changed("max-depth") {
-				body["max-depth"] = maxDepth
+				params.MaxDepth = new(maxDepth)
 			}
 			if fl.Changed("ns") {
-				body["ns"] = ns
+				params.Ns = new(ns)
 			}
 			if fl.Changed("rate-in") {
-				body["rate-in"] = rateIn
+				params.RateIn = new(rateIn)
 			}
 			if fl.Changed("rate-out") {
-				body["rate-out"] = rateOut
+				params.RateOut = new(rateOut)
 			}
 			if fl.Changed("remote-ns") {
-				body["remote-ns"] = remoteNs
+				params.RemoteNs = new(remoteNs)
 			}
 			if fl.Changed("remove-vanished") {
-				body["remove-vanished"] = removeVanished
+				params.RemoveVanished = new(removeVanished)
 			}
 			if fl.Changed("transfer-last") {
-				body["transfer-last"] = transferLast
+				params.TransferLast = new(transferLast)
 			}
 			if fl.Changed("verified-only") {
-				body["verified-only"] = verifiedOnly
+				params.VerifiedOnly = new(verifiedOnly)
 			}
 			if fl.Changed("worker-threads") {
-				body["worker-threads"] = workerThreads
+				params.WorkerThreads = new(workerThreads)
 			}
 
-			resp, err := deps.PBS.Raw.PostRawCtx(cmd.Context(), "/push", body)
+			resp, err := deps.PBS.Push.Push(cmd.Context(), params)
 			if err != nil {
 				return fmt.Errorf("push datastore %q to remote %q: %w", store, remote, err)
 			}
 
-			if resp == nil {
-				return fmt.Errorf("push datastore %q to remote %q: nil response from PBS", store, remote)
-			}
-
-			raw, err := json.Marshal(resp.Data)
-			if err != nil {
-				return fmt.Errorf("push datastore %q: encode response: %w", store, err)
-			}
-
-			return finishAsync(cmd, deps, raw,
+			return finishAsync(cmd, deps, *resp,
 				fmt.Sprintf("Push of datastore %q to remote %q finished.", store, remote))
 		},
 	}

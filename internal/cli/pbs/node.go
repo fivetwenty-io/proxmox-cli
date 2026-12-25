@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/url"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -72,19 +71,13 @@ func newNodeCmd() *cobra.Command {
 	return cmd
 }
 
-// newNodeLsCmd builds `pmx pbs node ls` — list the node entries visible at
-// the compatibility cluster-node listing (GET /nodes).
-//
-// The generated Nodes.ListNodes binding discards its response body: the PBS
-// API schema gives this "only for compatibility" endpoint no documented
-// return type, so the generator produced a method returning only error. This
-// bypasses it via the shared raw transport (the same *client.Client every
-// generated binding is itself built on) to recover the actual entries.
 // nodeListEntry is the decoded shape of one element of GET /nodes.
 type nodeListEntry struct {
 	Node string `json:"node"`
 }
 
+// newNodeLsCmd builds `pmx pbs node ls` — list the node entries visible at
+// the compatibility cluster-node listing (GET /nodes).
 func newNodeLsCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "ls",
@@ -96,7 +89,7 @@ func newNodeLsCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			deps := cli.GetDeps(cmd)
 
-			resp, err := deps.PBS.Raw.GetRawCtx(cmd.Context(), "/nodes", nil)
+			resp, err := deps.PBS.Nodes.ListNodes(cmd.Context())
 			if err != nil {
 				return fmt.Errorf("list nodes: %w", err)
 			}
@@ -104,12 +97,7 @@ func newNodeLsCmd() *cobra.Command {
 				return fmt.Errorf("list nodes: empty response from server")
 			}
 
-			items, err := nodeRawArrayItems(resp.Data)
-			if err != nil {
-				return fmt.Errorf("list nodes: %w", err)
-			}
-
-			table, err := cli.DecodePairedRows[nodeListEntry](items, "node")
+			table, err := cli.DecodePairedRows[nodeListEntry](rawItemsOf(resp), "node")
 			if err != nil {
 				return err
 			}
@@ -195,12 +183,6 @@ func newNodePowerCmd(nf *nodeFlags, verb, short, long, example string) *cobra.Co
 
 // newNodeRrdCmd builds `pmx pbs node rrd` — read node RRD usage statistics
 // (GET /nodes/{node}/rrd).
-//
-// The generated Nodes.ListRrd binding discards its response body for the
-// same reason as Admin.ListDatastoreRrd (see newDatastoreRrdCmd's comment):
-// the response shape varies with the requested time frame, so the generator
-// could not model it and emits a method returning only error. This bypasses
-// it via the shared raw transport to recover the actual statistics.
 func newNodeRrdCmd(nf *nodeFlags) *cobra.Command {
 	var (
 		timeframe string
@@ -227,10 +209,9 @@ func newNodeRrdCmd(nf *nodeFlags) *cobra.Command {
 					strings.Join(validRrdConsolidations, ", "), cf)
 			}
 
-			path := fmt.Sprintf("/nodes/%s/rrd", url.PathEscape(nf.node))
-			params := map[string]any{"cf": cf, "timeframe": timeframe}
+			params := &pbsnodes.ListRrdParams{Cf: cf, Timeframe: timeframe}
 
-			resp, err := deps.PBS.Raw.GetRawCtx(cmd.Context(), path, params)
+			resp, err := deps.PBS.Nodes.ListRrd(cmd.Context(), nf.node, params)
 			if err != nil {
 				return fmt.Errorf("get rrd for node %q: %w", nf.node, err)
 			}
@@ -240,7 +221,7 @@ func newNodeRrdCmd(nf *nodeFlags) *cobra.Command {
 
 			res := output.Result{
 				Message: fmt.Sprintf("RRD stats for node %q (timeframe=%s, cf=%s).", nf.node, timeframe, cf),
-				Raw:     resp.Data,
+				Raw:     resp,
 			}
 			return deps.Out.Render(cmd.OutOrStdout(), res, deps.Format)
 		},
@@ -288,16 +269,10 @@ func newNodeReportCmd(nf *nodeFlags) *cobra.Command {
 
 // --- shared node helpers -----------------------------------------------------
 
-// nodeRawCall issues method (an http.Method* constant) against deps.PBS.Raw
-// for a /nodes/{node}/... endpoint whose generated binding discards its
-// response body entirely (an interface with no response type at all, or one
-// typed as bare error), and returns the response payload re-marshalled as
-// json.RawMessage. Every generated nodes.Service method is itself built on
-// this same raw transport, so the request shape (path, auth, encoding, error
-// handling) is identical either way; only the discarded-body limitation is
-// bypassed. A nil resp.Data (a JSON null body) decodes to the JSON literal
-// "null" rather than an error, since some endpoints legitimately return no
-// data on success.
+// nodeRawCall issues method (http.MethodGet or http.MethodDelete) against
+// deps.PBS.Raw and returns the reply's data re-encoded as JSON, with "null" for
+// a reply that has none. It serves the calls whose typed binding can't do the
+// job; each caller says why.
 func nodeRawCall(
 	ctx context.Context, deps *cli.Deps, method, path string, body map[string]any,
 ) (json.RawMessage, error) {
@@ -309,10 +284,6 @@ func nodeRawCall(
 	switch method {
 	case http.MethodGet:
 		resp, err = deps.PBS.Raw.GetRawCtx(ctx, path, body)
-	case http.MethodPost:
-		resp, err = deps.PBS.Raw.PostRawCtx(ctx, path, body)
-	case http.MethodPut:
-		resp, err = deps.PBS.Raw.PutRawCtx(ctx, path, body)
 	case http.MethodDelete:
 		resp, err = deps.PBS.Raw.DeleteRawCtx(ctx, path, body)
 	default:
@@ -394,9 +365,8 @@ func nodeDecodeText(raw json.RawMessage) (string, error) {
 	return text, nil
 }
 
-// nodeFinishAsync issues method against path/body via the raw transport (for
-// endpoints whose generated binding discards the response body) and renders
-// the outcome through finishAsync, honouring --async.
+// nodeFinishAsync issues method against path/body through nodeRawCall and
+// renders the outcome through finishAsync, honoring --async.
 func nodeFinishAsync(
 	cmd *cobra.Command, deps *cli.Deps, method, path string, body map[string]any, msg string,
 ) error {

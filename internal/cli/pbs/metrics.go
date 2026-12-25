@@ -787,11 +787,9 @@ type metricsDataPoint struct {
 // points Proxmox Backup Server currently holds for itself and its datastores
 // (GET /status/metrics).
 //
-// The generated Status.ListMetrics binding discards its response body: PBS's
-// API schema gives this endpoint no documented return type, so the generator
-// produced a method returning only error (the same situation as Nodes.ListRrd
-// and Admin.ListDatastoreRrd; see their command comments). This bypasses it
-// via the shared raw transport to recover the actual data points.
+// This stays on the raw transport because the typed Status.ListMetrics call
+// fails on a reply without data and reads only the object form, while this
+// command renders an empty list for the former and also accepts a bare array.
 func newMetricsDataCmd() *cobra.Command {
 	var (
 		history   bool

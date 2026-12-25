@@ -3,7 +3,6 @@ package pbs
 import (
 	"encoding/json"
 	"fmt"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -663,34 +662,19 @@ func newSnapshotNotesCmd() *cobra.Command {
 }
 
 // fetchSnapshotNotes retrieves the free-text notes for one backup snapshot.
-// The generated Admin.ListDatastoreNotes binding discards its response body
-// (admin_gen.go's decoder has no typed struct for a bare JSON string, which
-// is what this endpoint returns, so it decodes into nothing and returns
-// nil), so this calls the shared raw transport (the same *client.Client the
-// generated binding itself uses) directly against the identical path and
-// params to recover the actual text.
 func fetchSnapshotNotes(
 	cmd *cobra.Command, deps *cli.Deps, store, btype, bid string, btime int64, ns *string,
 ) (string, error) {
-	params := map[string]any{
-		"backup-type": btype,
-		"backup-id":   bid,
-		"backup-time": btime,
-	}
-	if ns != nil {
-		params["ns"] = *ns
-	}
+	params := &pbsadmin.ListDatastoreNotesParams{BackupType: btype, BackupId: bid, BackupTime: btime, Ns: ns}
 
-	path := "/admin/datastore/" + url.PathEscape(store) + "/notes"
-
-	data, err := deps.PBS.Raw.GetCtx(cmd.Context(), path, params)
+	resp, err := deps.PBS.Admin.ListDatastoreNotes(cmd.Context(), store, params)
 	if err != nil {
 		return "", fmt.Errorf("get notes for snapshot in datastore %q: %w", store, err)
 	}
 
-	notes, ok := data.(string)
-	if !ok {
-		return "", fmt.Errorf("get notes for snapshot in datastore %q: unexpected response type %T", store, data)
+	var notes string
+	if err := json.Unmarshal(*resp, &notes); err != nil {
+		return "", fmt.Errorf("get notes for snapshot in datastore %q: unexpected response type: %w", store, err)
 	}
 
 	return notes, nil

@@ -3,7 +3,6 @@ package pbs
 import (
 	"encoding/json"
 	"fmt"
-	"net/url"
 	"slices"
 	"sort"
 
@@ -516,29 +515,15 @@ func newTapeJobDeleteCmd() *cobra.Command {
 // newTapeJobRunCmd builds `pmx pbs tape job run <id>` — manually trigger a
 // scheduled tape backup job (POST /tape/backup/{id}).
 //
-// The generated Tape.CreateBackup2 binding is error-only: it discards the
-// response body entirely. The PBS API documentation under-declares this
-// endpoint's return type as null, but PBS in practice returns the run's
-// UPID as a JSON string (the same situation as `sync job run`). To surface
-// that UPID and support --async / task-wait semantics, this command bypasses
-// the generated binding and issues the POST directly through the shared raw
-// client (deps.PBS.Raw), which every generated service method is itself
-// built on top of, so the request shape (path, auth, error handling) is
-// identical.
-//
-// Because the documented return type really is null on some PBS versions,
-// this command tolerates an empty or JSON-null response body by printing a
-// plain success message instead of treating the absence of a UPID as an
-// error.
+// A reply that names no task prints the success message right away.
 func newTapeJobRunCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "run <id>",
 		Short: "Manually trigger a scheduled tape backup job",
 		Long: "Immediately run a configured tape backup job (POST /tape/backup/{id}). " +
 			"Runs as an asynchronous task; the command blocks until it finishes unless " +
-			"--async is set. " + cli.WaitBoundHelp + " If the server reports no UPID for this run (some PBS " +
-			"versions document this endpoint as returning null), a plain success " +
-			"message is printed instead.",
+			"--async is set. " + cli.WaitBoundHelp + " If the server reports no UPID for this run, a plain " +
+			"success message is printed instead.",
 		Example: "  pmx pbs tape job run weekly-tape",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -548,35 +533,12 @@ func newTapeJobRunCmd() *cobra.Command {
 				return fmt.Errorf("job id must not be empty")
 			}
 
-			path := "/tape/backup/" + url.PathEscape(id)
-
-			resp, err := deps.PBS.Raw.PostRawCtx(cmd.Context(), path, nil)
+			resp, err := deps.PBS.Tape.CreateBackup2(cmd.Context(), id)
 			if err != nil {
 				return fmt.Errorf("run tape backup job %q: %w", id, err)
 			}
 
-			if resp == nil {
-				return fmt.Errorf("run tape backup job %q: nil response from PBS", id)
-			}
-
-			finishedMsg := fmt.Sprintf("Tape backup job %q finished.", id)
-
-			if resp.Data == nil {
-				res := output.Result{Message: finishedMsg}
-				return deps.Out.Render(cmd.OutOrStdout(), res, deps.Format)
-			}
-
-			raw, err := json.Marshal(resp.Data)
-			if err != nil {
-				return fmt.Errorf("run tape backup job %q: encode response: %w", id, err)
-			}
-
-			if len(raw) == 0 || string(raw) == "null" {
-				res := output.Result{Message: finishedMsg}
-				return deps.Out.Render(cmd.OutOrStdout(), res, deps.Format)
-			}
-
-			return finishAsync(cmd, deps, raw, finishedMsg)
+			return finishAsync(cmd, deps, *resp, fmt.Sprintf("Tape backup job %q finished.", id))
 		},
 	}
 	return cmd

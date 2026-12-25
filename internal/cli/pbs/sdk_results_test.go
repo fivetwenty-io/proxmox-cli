@@ -130,3 +130,47 @@ func TestEncKeyAdd_DoesNotEchoASuppliedKey(t *testing.T) {
 		require.NotContains(t, out, secretKey)
 	}
 }
+
+func TestSyncPull_SendsRepeatedAndEmptyValues(t *testing.T) {
+	f, pc := newFakeClient(t)
+	var rec recordedRequest
+	recordJSON(f, "POST "+syncPullPath, &rec, nil)
+
+	var buf bytes.Buffer
+	err := run(depsFor(t, pc, output.FormatTable, false), &buf, newSyncCmd(), "sync", "pull",
+		"--remote-store", "rs1", "--store", "store1", "--ns", "", "--max-depth", "0", "--encrypted-only=false",
+		"--group-filter", "type:vm", "--group-filter", "group:ct/1",
+		"--decryption-keys", "k1", "--decryption-keys", "k2")
+	require.NoError(t, err)
+
+	require.Equal(t, []string{"type:vm", "group:ct/1"}, rec.form["group-filter"])
+	require.Equal(t, []string{"k1", "k2"}, rec.form["decryption-keys"])
+	require.Equal(t, []string{""}, rec.form["ns"])
+	require.Equal(t, "0", rec.form.Get("max-depth"))
+	require.Equal(t, "0", rec.form.Get("encrypted-only"))
+	require.NotContains(t, rec.form, "remote")
+	require.Contains(t, buf.String(), "finished.")
+}
+
+func TestRrd_NullReplyRendersAnEmptyList(t *testing.T) {
+	f, pc := newFakeClient(t)
+	recordJSON(f, "GET "+nodeAPIBase+"/rrd", new(recordedRequest), nil)
+
+	var buf bytes.Buffer
+	err := run(depsFor(t, pc, output.FormatJSON, false), &buf, newNodeCmd(), "node", "rrd", "--timeframe", "hour")
+	require.NoError(t, err)
+	require.JSONEq(t, "[]", buf.String())
+}
+
+func TestRrd_PreservesNumberPrecision(t *testing.T) {
+	f, pc := newFakeClient(t)
+	f.HandleFunc("GET "+nodeAPIBase+"/rrd", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"data":[{"time":1700000000,"cpu":0.12345678901234568,"total":9007199254740991}]}`))
+	})
+
+	var buf bytes.Buffer
+	err := run(depsFor(t, pc, output.FormatJSON, false), &buf, newNodeCmd(), "node", "rrd", "--timeframe", "hour")
+	require.NoError(t, err)
+	require.Contains(t, buf.String(), "0.12345678901234568")
+	require.Contains(t, buf.String(), "9007199254740991")
+}

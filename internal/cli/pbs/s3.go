@@ -3,7 +3,6 @@ package pbs
 import (
 	"encoding/json"
 	"fmt"
-	"net/url"
 	"slices"
 	"sort"
 	"strings"
@@ -490,10 +489,8 @@ type s3Bucket struct {
 	raw  any
 }
 
-// s3BucketsResult renders the body of GET /config/s3/{id}/list-buckets. The
-// API schema declares the return type as null, so the SDK discards the body
-// and we read it through the raw client instead. The server actually returns
-// the bucket names; both a plain string array and an array of objects with a
+// s3BucketsResult renders the body of GET /config/s3/{id}/list-buckets, which
+// holds the bucket names. Both a plain string array and an array of objects with a
 // "name" field are accepted so a future schema change does not break the
 // verb. A literal null or empty array renders exactly like any empty list:
 // the header row in table view and [] in JSON. The table renderer prints
@@ -550,7 +547,12 @@ func newS3BucketsCmd() *cobra.Command {
 			deps := cli.GetDeps(cmd)
 			id := args[0]
 
-			raw, err := cli.RawGetJSON(cmd.Context(), deps.PBS.Raw, "/config/s3/"+url.PathEscape(id)+"/list-buckets", nil)
+			resp, err := deps.PBS.Config.ListS3ListBuckets(cmd.Context(), id)
+			if err != nil {
+				return fmt.Errorf("list buckets on s3 endpoint %q: %w", id, err)
+			}
+
+			raw, err := json.Marshal(resp)
 			if err != nil {
 				return fmt.Errorf("list buckets on s3 endpoint %q: %w", id, err)
 			}
