@@ -275,3 +275,25 @@ func TestRemoteMetricCollectionTrigger_NoRemote(t *testing.T) {
 	require.NotContains(t, rec.form, "remote")
 	require.Contains(t, buf.String(), "Metric collection triggered for every managed remote.")
 }
+
+// TestRemoteUpdatesSummary_SendsIncludeKernel asserts that --include-kernel
+// reaches the request, and that the parameter is left out by default.
+func TestRemoteUpdatesSummary_SendsIncludeKernel(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"summary"}, ""},
+		{[]string{"summary", "--include-kernel"}, "1"},
+	} {
+		f, pc := newFakeClient(t)
+		deps := depsFor(t, pc, output.FormatTable, false)
+
+		var rec recordedRequest
+		recordJSON(f, "GET /api2/json/remotes/updates/summary", &rec, map[string]any{"remotes": map[string]any{}})
+
+		var buf bytes.Buffer
+		require.NoError(t, run(deps, &buf, newRemoteUpdatesSummaryCmd(), tc.args...))
+		require.Equal(t, tc.want, rec.query.Get("include-kernel"))
+	}
+}

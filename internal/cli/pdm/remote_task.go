@@ -359,14 +359,18 @@ func newRemoteUpdatesCmd() *cobra.Command {
 // count and an update total per remote; the full per-node detail remains
 // available via --format json/yaml through Raw.
 func newRemoteUpdatesSummaryCmd() *cobra.Command {
-	var folder, view string
+	var (
+		folder, view  string
+		includeKernel bool
+	)
 	cmd := &cobra.Command{
 		Use:   "summary",
 		Short: "Show the cached update summary for every managed remote",
 		Long: "Show the cached available-package update summary for every managed " +
 			"remote (GET /remotes/updates/summary).",
-		Example: "  pmx pdm remote updates summary",
-		Args:    cobra.NoArgs,
+		Example: `  pmx pdm remote updates summary
+  pmx pdm remote updates summary --include-kernel --output json`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			deps := cli.GetDeps(cmd)
 
@@ -376,6 +380,9 @@ func newRemoteUpdatesSummaryCmd() *cobra.Command {
 			}
 			if cmd.Flags().Changed("view") {
 				params.View = &view
+			}
+			if cmd.Flags().Changed("include-kernel") {
+				params.IncludeKernel = &includeKernel
 			}
 
 			resp, err := deps.PDM.Remotes.ListUpdatesSummary(cmd.Context(), params)
@@ -438,6 +445,8 @@ func newRemoteUpdatesSummaryCmd() *cobra.Command {
 			return deps.Out.Render(cmd.OutOrStdout(), res, deps.Format)
 		},
 	}
+	cmd.Flags().BoolVar(&includeKernel, "include-kernel", false,
+		"compare the running and installed kernels of each node (shown in the json and yaml output)")
 	cmd.Flags().StringVar(&folder, "folder", "",
 		"only summarize remotes "+
 			"in this remote folder (parent and folder names joined by '/')")
