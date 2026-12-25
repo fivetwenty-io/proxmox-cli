@@ -35,11 +35,13 @@ func newNodeCmd() *cobra.Command {
 			"  reboot, shutdown   power control\n" +
 			"  config, dns, time, network   host configuration\n" +
 			"  apt, certificate, subscription   packages, TLS, licensing\n" +
-			"  syslog, task       logs and background work\n\n" +
+			"  syslog, task       logs and background work\n" +
+			"  access-log         the API request log\n\n" +
 			"The PVE and PBS command groups are the counterpart to this one: they proxy out " +
 			"to the remotes this instance manages.",
 	}
 	cmd.AddCommand(
+		newNodeAccessLogCmd(),
 		newNodeLsCmd(),
 		newNodeStatusCmd(),
 		newNodePowerCmd("reboot", "Reboot the node"),

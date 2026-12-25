@@ -45,9 +45,11 @@ func newNodeAptCmd() *cobra.Command {
 		Short: "Inspect and manage APT packages and repositories on the node",
 		Long: "Inspect and manage APT packages and repositories on this Proxmox Datacenter " +
 			"Manager's own node: available updates, the package index, configured " +
-			"repositories, and package changelogs.",
+			"repositories, package changelogs, and the history of package transactions.",
 	}
 	cmd.AddCommand(
+		newNodeAptHistoryCmd(), newNodeAptTermlogCmd(), newNodeAptInstalledChangelogCmd(),
+		newNodeAptTransactionChangelogsCmd(), newNodeAptUpdateChangelogsCmd(),
 		newNodeAptUpdatesCmd(),
 		newNodeAptUpdateDatabaseCmd(),
 		newNodeAptRepositoriesCmd(),
