@@ -163,6 +163,19 @@ These commands cover Proxmox VE and Proxmox Backup Server API endpoints that arr
 | Node access log | `pmx pve node access-log`, `pmx pve node access-log stats`, `pmx pbs node access-log`, `pmx pbs node access-log stats` | The API proxy request log with every server filter under its API name, cursor paging (the next cursor goes to stderr on table output), and a statistics summary. PBS adds `--user-agent` |
 | Node apt history and changelogs | `pmx pve node apt {history,termlog,installed-changelog,transaction-changelogs,update-changelogs}`, and the same five under `pmx pbs node apt` | Package transaction history with time filters, the terminal log of a transaction as plain text, and the changelogs of installed packages, of a transaction, and of pending updates, with the entries in the json and yaml output |
 
+### Endpoints added by the SDK 3.16 client bump: the Datacenter Manager itself
+
+These commands cover Proxmox Datacenter Manager endpoints that act on the Datacenter Manager and arrived with the `proxmox-apiclient-go` v3.16 client. Like the earlier client additions, they are not part of the ten-gap count.
+
+| Area | Command added | What it exposes |
+|---|---|---|
+| PDM remote folders | `pmx pdm config folder ls\|add\|update\|delete`, `pmx pdm config folder notes show\|update` | The folders that remotes are organized in and their notes. `delete` asks for `--yes`, and a notes update sends the digest of the current notes unless `--digest` is given |
+| PDM Ceph | `pmx pdm ceph flags-update <cluster>`, `pmx pdm ceph osd in\|out <cluster> <osdid>` | The global OSD flags of a remote's Ceph cluster, followed as a remote task, and marking an OSD in or out, which asks for confirmation |
+| PDM node | `pmx pdm node apt {history,termlog,installed-changelog,transaction-changelogs,update-changelogs}`, `pmx pdm node access-log`, `pmx pdm node access-log stats` | The same package history and request log views as the `pve` and `pbs` trees |
+| PDM remotes | `pmx pdm remote status`, `pmx pdm remote task migrations`, `pmx pdm remote package-versions <remote>` | The status of each remote, the guest migration tasks, and the package versions on a remote's nodes |
+| PDM access | `pmx pdm user passwd <userid>`, `pmx pdm permission projection` | Password changes, and the effective privilege masks of the ticket session |
+| PDM Ceph | `/ceph/clusters/{cluster}/osd/{osdid}` (`GetClustersOsd`) | Index-only. The endpoint only lists the names of its child paths, so no command wraps it |
+
 ## High-severity gaps (historical, resolved)
 
 These three blocked real operator workflows at audit time; each has since been

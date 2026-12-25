@@ -165,6 +165,11 @@ def _core(ctx: Ctx) -> None:
         else:
             ctx.skip("subscription key show", "no subscription key in the pool")
 
+        # Read from what PDM last collected, so no remote has to be up.
+        ctx.check("remote status", "pdm", "remote", "status", validate=is_list)
+        ctx.check("remote task migrations", "pdm", "remote", "task", "migrations",
+                  validate=is_list)
+
         clusters = ctx.check("ceph ls", "pdm", "ceph", "ls", validate=is_list)
         cluster = _pick(_rows(clusters), "cluster", "display-name")
         if cluster:
@@ -187,6 +192,9 @@ def _access(ctx: Ctx) -> None:
         # permission ls renders a path -> {priv: propagate} map, not a list.
         ctx.check("permission ls", "pdm", "permission", "ls")
         ctx.check("realm ls", "pdm", "realm", "ls", validate=is_list)
+        # The projection describes a ticket session, which a token does not have.
+        ctx.check("permission projection", "pdm", "permission", "projection",
+                  skip_on=TICKET_ONLY)
         ctx.check("acl ls", "pdm", "acl", "ls", validate=is_list)
         # The TFA index lists only users that have a factor enrolled, so it is
         # empty on a fresh PDM; `tfa show` is per-user and answers regardless.
@@ -231,6 +239,15 @@ def _config(ctx: Ctx) -> None:
         ctx.check("config notes show", "pdm", "config", "notes", "show")
         ctx.check("config webauthn show", "pdm", "config", "webauthn", "show")
         ctx.check("config certificate show", "pdm", "config", "certificate", "show")
+
+        folders = ctx.check("config folder ls", "pdm", "config", "folder", "ls",
+                            validate=is_list)
+        folder = _pick(_rows(folders), "folder")
+        if folder:
+            ctx.check("config folder notes show", "pdm", "config", "folder",
+                      "notes", "show", folder)
+        else:
+            ctx.skip("config folder notes show", "no remote folder")
 
         views = ctx.check("config view ls", "pdm", "config", "view", "ls",
                           validate=is_list)
@@ -325,6 +342,31 @@ def _node(ctx: Ctx) -> None:
         else:
             ctx.skip("node apt changelog", "no package listed by apt versions")
 
+        history = ctx.check("node apt history", "pdm", "node", "apt", "history",
+                            node, "--limit", "5", validate=is_list)
+        ctx.check("node apt update-changelogs", "pdm", "node", "apt",
+                  "update-changelogs", node, validate=is_list)
+        if pkg:
+            ctx.check("node apt installed-changelog", "pdm", "node", "apt",
+                      "installed-changelog", node, "--name", pkg, validate=is_list)
+        else:
+            ctx.skip("node apt installed-changelog", "no package listed by apt versions")
+        start = _pick(_rows(history), "start-time")
+        if start:
+            ctx.check("node apt termlog", "pdm", "node", "apt", "termlog", node,
+                      "--start-time", start, fmt="plain")
+            ctx.check("node apt transaction-changelogs", "pdm", "node", "apt",
+                      "transaction-changelogs", node, "--start-time", start,
+                      validate=is_list)
+        else:
+            ctx.skip("node apt termlog", "no package transaction in history")
+            ctx.skip("node apt transaction-changelogs", "no package transaction in history")
+
+        ctx.check("node access-log", "pdm", "node", "access-log", node,
+                  "--limit", "5")
+        ctx.check("node access-log stats", "pdm", "node", "access-log", "stats",
+                  node)
+
         ifaces = ctx.check("node network ls", "pdm", "node", "network", "ls", node,
                            validate=is_list)
         iface = _pick(_rows(ifaces), "iface", "name")
@@ -355,6 +397,8 @@ def _remotes(ctx: Ctx) -> None:
         rid = _pick(remotes, "id", "name")
         if rid:
             ctx.check("remote show", "pdm", "remote", "show", rid)
+            ctx.check("remote package-versions", "pdm", "remote",
+                      "package-versions", rid, validate=is_list)
             # version is fetched from the remote itself, so it needs the remote
             # up; rrddata is served from PDM's cache but is ticket-only here.
             ctx.check("remote version", "pdm", "remote", "version", rid,
@@ -362,7 +406,8 @@ def _remotes(ctx: Ctx) -> None:
             ctx.check("remote rrddata", "pdm", "remote", "rrddata", rid,
                       "--timeframe", "hour", skip_on={**TICKET_ONLY, **REMOTE_DOWN})
         else:
-            for miss in ("remote show", "remote version", "remote rrddata"):
+            for miss in ("remote show", "remote package-versions", "remote version",
+                         "remote rrddata"):
                 ctx.skip(miss, "no managed remote registered")
 
 
@@ -625,6 +670,24 @@ def _defers(ctx: Ctx) -> None:
               "pmx pdm remote updates refresh")
     ctx.defer("remote task refresh", "forces a task-cache refresh against every managed remote; covered by unit tests",
               "pmx pdm remote task refresh")
+
+    # remote folders, Ceph control, and passwords
+    ctx.defer("config folder add", "creates a remote folder; covered by unit tests",
+              "pmx pdm config folder add pmx-cli-folder")
+    ctx.defer("config folder update", "changes a folder or moves remotes into it; covered by unit tests",
+              "pmx pdm config folder update pmx-cli-folder --comment e2e")
+    ctx.defer("config folder delete", "removes a remote folder; covered by unit tests",
+              "pmx pdm config folder delete pmx-cli-folder --yes")
+    ctx.defer("config folder notes update", "replaces the notes of a folder; covered by unit tests",
+              "pmx pdm config folder notes update pmx-cli-folder --notes e2e")
+    ctx.defer("ceph flags-update", "changes the OSD flags of a real remote's Ceph cluster; covered by unit tests",
+              "pmx pdm ceph flags-update <cluster> --noout")
+    ctx.defer("ceph osd in", "moves data on a real remote's Ceph cluster; covered by unit tests",
+              "pmx pdm ceph osd in <cluster> 0 --yes")
+    ctx.defer("ceph osd out", "moves data on a real remote's Ceph cluster; covered by unit tests",
+              "pmx pdm ceph osd out <cluster> 0 --yes")
+    ctx.defer("user passwd", "changes a password; covered by unit tests",
+              "pmx pdm user passwd pmx-cli-user@pdm")
 
     # cross-remote SDN
     ctx.defer("sdn vnet add", "creates a VNet on several managed remotes at once; covered by unit tests",
