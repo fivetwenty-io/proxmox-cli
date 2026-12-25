@@ -66,7 +66,7 @@ func newPveFirewallStatusCmd() *cobra.Command {
 			return deps.Out.Render(cmd.OutOrStdout(), res, deps.Format)
 		},
 	}
-	cmd.Flags().StringVar(&folder, "folder", "", 
+	cmd.Flags().StringVar(&folder, "folder", "",
 		"only show remotes "+
 			"in this remote folder (parent and folder names joined by '/')")
 	return cmd

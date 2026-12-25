@@ -78,7 +78,7 @@ func (tf *remoteTaskListFlags) register(cmd *cobra.Command) {
 	f.Int64Var(&tf.until, "until", 0, "only list tasks until this Unix epoch")
 	f.StringVar(&tf.userfilter, "user", "", "only list tasks started by this user")
 	f.StringVar(&tf.view, "view", "", "view name")
-	f.StringVar(&tf.folder, "folder", "", 
+	f.StringVar(&tf.folder, "folder", "",
 		"only include tasks of remotes "+
 			"in this remote folder (parent and folder names joined by '/')")
 }
@@ -292,7 +292,7 @@ func newRemoteTaskRefreshCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringArrayVar(&remotes, "remote", nil, "only refresh this remote's tasks (repeatable)")
-	cmd.Flags().StringVar(&folder, "folder", "", 
+	cmd.Flags().StringVar(&folder, "folder", "",
 		"only refresh tasks of remotes "+
 			"in this remote folder (parent and folder names joined by '/')")
 	return cmd
@@ -436,7 +436,7 @@ func newRemoteUpdatesSummaryCmd() *cobra.Command {
 			return deps.Out.Render(cmd.OutOrStdout(), res, deps.Format)
 		},
 	}
-	cmd.Flags().StringVar(&folder, "folder", "", 
+	cmd.Flags().StringVar(&folder, "folder", "",
 		"only summarize remotes "+
 			"in this remote folder (parent and folder names joined by '/')")
 	cmd.Flags().StringVar(&view, "view", "", "view name")

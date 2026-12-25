@@ -256,7 +256,7 @@ func newRemoteLsCmd() *cobra.Command {
 			return deps.Out.Render(cmd.OutOrStdout(), res, deps.Format)
 		},
 	}
-	cmd.Flags().StringVar(&folder, "folder", "", 
+	cmd.Flags().StringVar(&folder, "folder", "",
 		"only list remotes "+
 			"in this remote folder (parent and folder names joined by '/')")
 	return cmd

@@ -197,7 +197,7 @@ func newResourceLsCmd() *cobra.Command {
 		"only list this resource type: storage|qemu|lxc|network|datastore|node")
 	f.StringVar(&search, "search", "", "search term to filter resources")
 	f.StringVar(&view, "view", "", "view name")
-	f.StringVar(&folder, "folder", "", 
+	f.StringVar(&folder, "folder", "",
 		"only list resources of remotes "+
 			"in this remote folder (parent and folder names joined by '/')")
 	return cmd
@@ -312,7 +312,7 @@ func newResourceStatusCmd() *cobra.Command {
 	f := cmd.Flags()
 	f.Int64Var(&maxAge, "max-age", 0, "maximum age (seconds) of cached remote resources")
 	f.StringVar(&view, "view", "", "view name")
-	f.StringVar(&folder, "folder", "", 
+	f.StringVar(&folder, "folder", "",
 		"only count resources of remotes "+
 			"in this remote folder (parent and folder names joined by '/')")
 	return cmd
