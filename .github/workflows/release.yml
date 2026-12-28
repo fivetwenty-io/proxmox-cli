@@ -13,46 +13,53 @@ on:
 permissions:
   contents: read
 
-# Actions are pinned to commit SHAs rather than tags: on a self-hosted runner
-# a retagged or compromised action executes inside the home network, so the
-# tag's mutability is the attack surface. Dependabot keeps the pins current.
+# GOTOOLCHAIN=local keeps go from fetching another toolchain than the one
+# the job installs.
+env:
+  GOTOOLCHAIN: local
+
 jobs:
+  # Both jobs run on a GitHub-hosted runner, which is a fresh machine for
+  # each job, and restore no cache. Each one installs its tools from pinned
+  # archives, downloads its modules, and checks them with go mod verify
+  # before it builds anything. The checkout is pinned to a full commit SHA,
+  # since tags are movable, and Dependabot's github-actions ecosystem keeps
+  # the pin current. scripts/ci/release_test.go checks this.
   test:
     name: test
-    runs-on: self-hosted
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
-      - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          check-latest: true
-          # Off on purpose: these jobs run on the host (not in a container),
-          # so ~/go/pkg/mod and ~/.cache/go-build already survive between
-          # jobs on the persistent self-hosted runner. The Actions cache
-          # would haul a multi-GB tarball over the lab link to restore what
-          # is already on disk, then untar it over Go's read-only module
-          # cache -- thousands of tar "Cannot open: File exists" lines and
-          # minutes of wall clock for no gain. Local disk is the cache.
-          cache: false
+      - name: Install Go
+        run: bash scripts/ci/install-release-tools.sh "$RUNNER_TEMP/release-tools" go
+
+      # Fill the empty module cache, then check every module against
+      # go.sum, before any step compiles or runs code.
+      - name: Download and verify the modules
+        run: |
+          go mod download
+          go mod verify
 
       - name: Vet
         run: go vet ./...
 
       - name: Unit tests
-        run: go test ./...
+        run: |
+          umask 022
+          go test ./...
 
       - name: Man generation smoke
         run: go run ./cmd/docgen -out "${RUNNER_TEMP}/man" -version dev -date 1970-01-01
 
   goreleaser:
     name: goreleaser
-    runs-on: self-hosted
+    runs-on: ubuntu-24.04
     needs: test
     timeout-minutes: 60
     permissions:
@@ -62,32 +69,25 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # full history + tags for changelog generation
+          persist-credentials: false
 
-      - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          check-latest: true
-          # Off on purpose: these jobs run on the host (not in a container),
-          # so ~/go/pkg/mod and ~/.cache/go-build already survive between
-          # jobs on the persistent self-hosted runner. The Actions cache
-          # would haul a multi-GB tarball over the lab link to restore what
-          # is already on disk, then untar it over Go's read-only module
-          # cache -- thousands of tar "Cannot open: File exists" lines and
-          # minutes of wall clock for no gain. Local disk is the cache.
-          cache: false
+      - name: Install Go and GoReleaser
+        run: bash scripts/ci/install-release-tools.sh "$RUNNER_TEMP/release-tools" go goreleaser
 
+      # Fill the empty module cache, then check every module against
+      # go.sum, before any step compiles or runs code.
+      - name: Download and verify the modules
+        run: |
+          go mod download
+          go mod verify
+
+      # The archives keep the modes of the files in them, so no file may be
+      # writable by its group, whatever the runner's umask.
       - name: Run GoReleaser
-        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
-        with:
-          distribution: goreleaser
-          # Exact, not "~> v2": a floating minor is a moving dependency that
-          # only ever resolves on a tag push, where a regression lands with no
-          # chance to catch it first. A v2.18.0 config validation failed a
-          # sibling repo's release with nothing in that repo having changed.
-          # Bump this pin deliberately, with a release to verify it against.
-          version: "v2.18.0"
-          args: release --clean
+        run: |
+          umask 022
+          chmod go-w README.md LICENSE
+          goreleaser release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Apple code signing + notarization for the darwin binaries.
@@ -122,8 +122,8 @@ jobs:
           cask=dist/homebrew/Casks/pmx.rb
           python3 scripts/cask-steps "${cask}"
 
-          # The clone's config holds the token, and this runner is persistent,
-          # so the checkout goes away whichever way this step ends.
+          # The clone's config holds the token, so the checkout goes away
+          # whichever way this step ends.
           tap="${RUNNER_TEMP}/homebrew-tap"
           rm -rf "${tap}"
           trap 'rm -rf "${tap}"' EXIT
